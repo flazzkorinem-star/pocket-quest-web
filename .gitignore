@@ -1,0 +1,6 @@
+# Pocket Quest publish repo
+
+.DS_Store
+.windbuild/
+node_modules/
+deploy/
