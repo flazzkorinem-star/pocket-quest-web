@@ -1,0 +1,9 @@
+
+##### 天龙八部手游 厢房 帮会人数上限
+{"name":"百度搜索并翻页提取内容","session":"bs0","status":"success","ok":true,"data":{"page1":[],"page2":[]},"output":"","diagnostics":{"durationMs":36470,"slowSteps":[{"method":"navigate","ms":20090,"selectorPreview":"https://www.baidu.com/s?wd=%E5%A4%A9%E9%BE%99%E5%85%AB%E9%83%A8%E6%89%8B%E6%B8%B8%20%E5%8E%A2%E6%88%BF%20%E5%B8%AE%E4%BC%9A%E4%BA%BA%E6%95%B0%E4%B8%8A%E9%99%90"},{"method":"waitForSelector","ms":5067,"selectorPreview":"#content_left"},{"method":"waitForSelector","ms":5064,"selectorPreview":"
+
+##### 天龙八部手游 帮会擂台 规则
+{"name":"百度搜索并翻页提取内容","session":"bs1","status":"success","ok":true,"data":{"page1":[],"page2":[]},"output":"","diagnostics":{"durationMs":37012,"slowSteps":[{"method":"navigate","ms":20301,"selectorPreview":"https://www.baidu.com/s?wd=%E5%A4%A9%E9%BE%99%E5%85%AB%E9%83%A8%E6%89%8B%E6%B8%B8%20%E5%B8%AE%E4%BC%9A%E6%93%82%E5%8F%B0%20%E8%A7%84%E5%88%99"},{"method":"waitForSelector","ms":5113,"selectorPreview":"#content_left"},{"method":"waitForSelector","ms":5078,"selectorPreview":"#content_left"},{"
+
+##### 天龙八部手游 先锋等级 服务器等级 开服 等级上限
+{"name":"百度搜索并翻页提取内容","session":"bs2","status":"success","ok":true,"data":{"page1":[],"page2":[]},"output":"","diagnostics":{"durationMs":37770,"slowSteps":[{"method":"navigate","ms":20218,"selectorPreview":"https://www.baidu.com/s?wd=%E5%A4%A9%E9%BE%99%E5%85%AB%E9%83%A8%E6%89%8B%E6%B8%B8%20%E5%85%88%E9%94%8B%E7%AD%89%E7%BA%A7%20%E6%9C%8D%E5%8A%A1%E5%99%A8%E7%AD%89%…"},{"method":"waitForSelector","ms":5118,"selectorPreview":"#content_left"},{"method":"waitForSelector","ms":5095,"selectorPreview"
