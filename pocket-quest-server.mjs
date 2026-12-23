@@ -9,7 +9,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 const server = http.createServer((req, res) => {
   const requestPath = decodeURIComponent((req.url || '/').split('?')[0]);
-  const relative = requestPath === '/' ? '/dora-pocket-adventure.html' : requestPath;
+  const relative = requestPath === '/' ? '/index.html' : requestPath;
   const filePath = path.resolve(root, `.${relative}`);
   if (!filePath.startsWith(root + path.sep) && filePath !== root) { res.writeHead(403); res.end('Forbidden'); return; }
   fs.stat(filePath, (error, stat) => {
@@ -18,4 +18,4 @@ const server = http.createServer((req, res) => {
     fs.createReadStream(filePath).pipe(res);
   });
 });
-server.listen(port, '127.0.0.1', () => console.log(`Pocket Quest running at http://127.0.0.1:${port}/dora-pocket-adventure.html`));
+server.listen(port, '127.0.0.1', () => console.log(`Dora B-Mon running at http://127.0.0.1:${port}/`));

@@ -1,0 +1,557 @@
+// 哆啦B梦：百宝袋奇遇 — 入口与主循环
+import * as THREE from 'three';
+import { QUALITY, REGIONS, GADGETS, WAYPOINTS, BOSS, SAVE_KEY, PLAYER, STYLE_RANKS, WORLD } from './config.js';
+import { clamp, damp, lerp } from './utils.js';
+import { AudioSys } from './audio.js';
+import { Input } from './input.js';
+import { Sky } from './sky.js';
+import { Terrain, heightAt, regionAt } from './terrain.js';
+import { World } from './world.js';
+import { FX } from './fx.js';
+import { Gadgets } from './items.js';
+import { EnemyManager } from './enemies.js';
+import { Player } from './player.js';
+import { PostFX } from './postfx.js';
+import { HUD } from './hud.js';
+
+window.__doraErrors = [];
+window.addEventListener('error', (e) => window.__doraErrors.push((e.error && e.error.stack) || e.message || String(e.error || e)));
+window.addEventListener('unhandledrejection', (e) => window.__doraErrors.push(String((e.reason && e.reason.stack) || e.reason || e)));
+
+const params = new URLSearchParams(location.search);
+const canvas = document.querySelector('#scene');
+
+function detectQuality() {
+  const q = params.get('q');
+  if (q && QUALITY[q]) return q;
+  const ua = navigator.userAgent || '';
+  const touch = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|Mobile/i.test(ua);
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 4;
+  if (touch) return (cores >= 8 && mem >= 8) ? 'medium' : 'low';
+  if (cores >= 8 && mem >= 8) return 'high';
+  return 'medium';
+}
+
+// ---------- 存档 ----------
+function loadSave() {
+  try { const raw = localStorage.getItem(SAVE_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+}
+function writeSave(data) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch (e) { /* ignore */ }
+}
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ } }
+
+let save = loadSave();
+let settings = Object.assign({ quality: detectQuality(), sens: 1.0, vol: 0.7, music: true }, (save && save.settings) || {});
+if (params.get('q') && QUALITY[params.get('q')]) settings.quality = params.get('q');
+if (!QUALITY[settings.quality]) settings.quality = detectQuality();
+let quality = QUALITY[settings.quality];
+
+// ---------- 渲染器 ----------
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !quality.post, powerPreference: 'high-performance', alpha: false, stencil: false });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = quality.post ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = !!quality.shadows;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor('#8fc8ee', 1);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.15, 2200);
+camera.position.set(0, 12, 22);
+
+const audio = new AudioSys();
+audio.volume = settings.vol; audio.musicOn = settings.music !== false;
+
+const input = new Input(canvas);
+input.lookSensitivity = settings.sens;
+
+const sky = new Sky(scene, quality);
+const terrain = new Terrain(scene, quality);
+const world = new World(scene, quality);
+const fx = new FX(scene, quality, camera);
+const gadgets = new Gadgets(scene, world, fx, audio);
+const enemies = new EnemyManager(scene, world, fx, audio, quality);
+const player = new Player(scene, camera, world, enemies, fx, audio, quality, save);
+const postfx = new PostFX(renderer, scene, camera, quality);
+
+let state = 'title';   // title | playing | paused | map | dead | ending
+let endingSeen = !!(save && save.endingSeen);
+let damageFlash = 0, slowAmt = 0, flashAmt = 0, flashCol = '#ffffff';
+let time = 0, playTime = (save && save.time) || 0;
+let saveTimer = 0, fpsAcc = 0, fpsFrames = 0, fpsVal = 60, fpsTimer = 0, hudTimer = 0, miniTimer = 0;
+let dynRes = 1.0, dynFog = 1.0, resTimer = 0;
+let titleT = 0;
+let mapOpenedOnce = false;
+let bossWasDefeated = enemies.bossDefeated;
+const stats = Object.assign({ kills: 0, hits: 0, maxCombo: 0, perfectDodges: 0, maxRank: 0, maxScore: 0, time: 0 }, (save && save.stats) || {});
+
+// ---------- 恢复存档 ----------
+function applySave() {
+  if (!save) return;
+  const collected = save.collected || [];
+  for (const it of gadgets.items) {
+    if (collected.includes(it.def.id)) { it.collected = true; it.group.visible = false; player.unlock(it.def.id); }
+  }
+  const wps = save.waypoints || [];
+  for (const wp of world.waypointObjs) if (wps.includes(wp.id)) { wp.active = true; }
+  enemies.bossDefeated = !!save.bossDefeated;
+  hud.revealed = !!save.revealed;
+  if (save.dorayaki !== undefined && player.unlocked.dorayaki) player.dorayaki = save.dorayaki;
+  if (player.unlocked.revive && save.reviveCharge === false) player.reviveCharge = false;
+  stats.kills = save.stats?.kills || 0; stats.hits = save.stats?.hits || 0; stats.maxCombo = save.stats?.maxCombo || 0;
+  stats.perfectDodges = save.stats?.perfectDodges || 0; stats.maxRank = save.stats?.maxRank || 0; stats.maxScore = save.stats?.maxScore || 0;
+  if (save.pos) { player.pos.set(save.pos.x, heightAt(save.pos.x, save.pos.z) + 0.1, save.pos.z); player._vx = 0; player._vz = 0; }
+}
+
+function buildSave() {
+  return {
+    collected: gadgets.items.filter((i) => i.collected).map((i) => i.def.id),
+    waypoints: world.waypointObjs.filter((w) => w.active).map((w) => w.id),
+    pos: { x: Math.round(player.pos.x * 10) / 10, z: Math.round(player.pos.z * 10) / 10 },
+    stats: { kills: stats.kills, hits: stats.hits, maxCombo: stats.maxCombo, perfectDodges: stats.perfectDodges, maxRank: stats.maxRank, maxScore: stats.maxScore },
+    time: Math.round(playTime),
+    bossDefeated: enemies.bossDefeated,
+    revealed: hud.revealed,
+    endingSeen,
+    dorayaki: player.dorayaki,
+    reviveCharge: player.reviveCharge,
+    settings,
+  };
+}
+function doSave() { save = buildSave(); writeSave(save); }
+
+// ---------- HUD 回调 ----------
+const hud = new HUD({
+  onStart: () => startGame(),
+  onResume: () => resumeGame(),
+  onReset: () => { clearSave(); try { sessionStorage.removeItem('dorab-auto'); } catch (e) { /* ignore */ } location.reload(); },
+  onQuality: (key) => reloadWithQuality(key),
+  onTeleport: (i) => teleportTo(i),
+  onMapClose: () => closeMap(),
+  onRespawn: () => respawnPlayer(),
+  onEndingContinue: () => { state = 'playing'; input.enabled = true; },
+  onSetting: (k, v) => {
+    if (k === 'sens') { settings.sens = v; input.lookSensitivity = v; }
+    if (k === 'vol') { settings.vol = v; audio.setVolume(v); }
+    if (k === 'music') { settings.music = v; audio.musicOn = v; }
+    doSave();
+  },
+});
+function reloadWithQuality(key) {
+  if (key === settings.quality) return;
+  settings.quality = key; doSave();
+  try { sessionStorage.setItem('dorab-auto', '1'); } catch (e) { /* ignore */ }
+  const u = new URL(location.href); u.searchParams.delete('q');
+  location.replace(u.toString());
+}
+hud.setupQualityButtons(settings.quality, (key) => reloadWithQuality(key));
+hud.setSettings({ sens: settings.sens, vol: settings.vol, music: settings.music });
+hud.bindTouch(input);
+
+// ---------- 事件接线 ----------
+fx.onText = (text, x, y, z, color, big) => hud.spawnNumber(String(text), x, y, z, color, big);
+enemies.shakeCb = (amt) => player.shake(amt, 0.28);
+enemies.onKill = (e) => { stats.kills++; if (player.unlocked.dorayaki && Math.random() < 0.18 && player.dorayaki < 3) { player.dorayaki++; hud.toast('机械鼠掉落了铜锣烧！+1'); } };
+enemies.onBossDefeat = () => {
+  hud.toast('机械鼠王被击败！时光机基座已解锁', false, 4);
+  player.addStyle(1200, 'boss', 1);
+  flashAmt = 0.5; flashCol = '#ffffff';
+  if (player.unlocked.anydoor) player.refillDorayaki();
+};
+player.onDeath = () => { state = 'dead'; hud.showDeath(); document.exitPointerLock && document.exitPointerLock(); };
+player.onRevive = () => { hud.toast('复活液生效！恢复 60% 生命', false, 3); };
+player.onPerfect = () => { hud.flashDodge(); hud.toast('完美闪避 · 时间减缓', false, 1.2); };
+player.onHurt = () => { damageFlash = 1; };
+input.onCanvasClick = () => {
+  if (state === 'playing' && !input.isTouch && !input.pointerLocked) lockPointer();
+  audio.unlock();
+};
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement && state === 'playing' && !input.isTouch && input._wasLocked) openPause();
+  input._wasLocked = !!document.pointerLockElement;
+});
+
+function lockPointer() {
+  if (input.isTouch) return;
+  try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* ignore */ }
+}
+
+// ---------- 尺寸与画质 ----------
+function applySize(force) {
+  const w = window.innerWidth, h = window.innerHeight;
+  const eff = quality.pixelRatio * dynRes;
+  let cw = Math.max(160, Math.floor(w * eff)), ch = Math.max(120, Math.floor(h * eff));
+  const maxW = 2560;
+  if (cw > maxW) { ch = Math.floor(ch * maxW / cw); cw = maxW; }
+  if (!force && canvas.width === cw && canvas.height === ch) return;
+  renderer.setSize(cw, ch, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (postfx) postfx.setSize(cw, ch);
+  sky.setFog(quality.drawDist * 0.3 * dynFog, quality.drawDist * dynFog);
+}
+window.addEventListener('resize', () => applySize(true));
+
+function applySaveAndStart() {
+  applySave();
+  applySize(true);
+  hud.setQualityLabel(settings.quality);
+}
+
+// ---------- 启动流程 ----------
+let booted = false;
+function boot() {
+  if (booted) return;
+  booted = true;
+  hud.setLoading('正在生成地形与地标…');
+  terrain.preload(WORLD.spawn.x, WORLD.spawn.z, 170);
+  // 延迟一帧让 loading 文案显示，再构建地图贴图
+  setTimeout(() => {
+    hud.setLoading('正在绘制世界地图…');
+    setTimeout(() => {
+      hud.buildMapTexture();
+      applySaveAndStart();
+      hud.setLoading('');
+      hud.enableStart(endingSeen ? '继续自由探索' : (save && (save.collected || []).length ? '继续冒险' : '开始冒险'));
+      const auto = (() => { try { return sessionStorage.getItem('dorab-auto') === '1'; } catch (e) { return false; } })();
+      if (auto) { try { sessionStorage.removeItem('dorab-auto'); } catch (e) { /* ignore */ } startGame(true); }
+    }, 30);
+  }, 30);
+}
+
+function startGame(auto) {
+  audio.unlock();
+  hud.hideStart();
+  hud.hideClickHint();
+  if (!input.isTouch) setTimeout(() => hud.showClickHint(), 400), setTimeout(() => hud.hideClickHint(), 9000);
+  state = 'playing';
+  input.enabled = true;
+  applySize(true);
+  if (!auto) lockPointer();
+  if (!auto) { hud.toast('先在空地上找到「竹蜻蜓」和「任意门」吧！', false, 4); audio.sfx('unlock'); }
+}
+
+function openPause() {
+  if (state !== 'playing') return;
+  state = 'paused'; input.enabled = false; hud.openPause();
+  if (document.pointerLockElement) document.exitPointerLock();
+  doSave();
+}
+function resumeGame() {
+  hud.closePause(); state = 'playing'; input.enabled = true; audio.unlock();
+  lockPointer();
+}
+function openMap() {
+  if (state !== 'playing') return;
+  state = 'map'; input.enabled = false; hud.closePause();
+  if (document.pointerLockElement) document.exitPointerLock();
+  hud.setWaypointButtons(world.waypointObjs, !!player.unlocked.anydoor, (i) => teleportTo(i));
+  hud.drawBigMap(player, gadgets.items, enemies.enemies, world.waypointObjs);
+  hud.openMap();
+  audio.sfx('click');
+}
+function closeMap() {
+  if (state !== 'map') return;
+  hud.closeMap(); state = 'playing'; input.enabled = true;
+  lockPointer();
+}
+function teleportTo(i) {
+  if (!player.unlocked.anydoor) { hud.toast('需要先获得「任意门」', true); return; }
+  const wp = world.waypointObjs[i];
+  if (!wp || !wp.active) return;
+  player.pos.set(wp.x, heightAt(wp.x, wp.z) + 0.3, wp.z); player.vy = 0; player._vx = 0; player._vz = 0;
+  player.camYaw = Math.PI; player._camPos = null;
+  fx.ring(wp.x, wp.y + 0.3, wp.z, { r0: 0.5, r1: 8, color: '#ff8fc7', life: 0.6 });
+  fx.burst(wp.x, wp.y + 1.5, wp.z, { count: 24, colors: ['#ff8fc7', '#ffffff', '#ffd84d'], speed: 7, up: 0.5, size: 0.45, life: 0.6 });
+  audio.sfx('unlock');
+  closeMap();
+  hud.toast(`已传送到「${wp.name}」`);
+  doSave();
+}
+function respawnPlayer() {
+  hud.hideDeath();
+  // 最近的已激活任意门
+  let best = world.waypointObjs[0], bestD = 1e9;
+  for (const wp of world.waypointObjs) {
+    if (!wp.active) continue;
+    const d = Math.hypot(wp.x - player.pos.x, wp.z - player.pos.z);
+    if (d < bestD) { bestD = d; best = wp; }
+  }
+  player.respawn(best.x, best.z);
+  state = 'playing'; input.enabled = true;
+  lockPointer();
+}
+
+// ---------- 互动 ----------
+let promptTarget = null;
+let npcTipIdx = 0;
+const NPC_TIPS = [
+  '听说竹蜻蜓就落在空地附近，按空格跳起来再长按就能飞哦！',
+  '机械鼠军团把大家的道具都抢走了…… 它们最怕连招，浮空之后接着打！',
+  '任意门可以互相传送，靠近它按 E 就能激活。按 M 打开地图就能传送啦。',
+  '后山神社里有石头帽，未来都市里有时光机——不过那里有只大家伙守着。',
+  '云上高原的风很大，记得先拿到竹蜻蜓再去。',
+  '收集齐 12 件道具，四次元之门就会重新打开！',
+];
+
+function updateInteraction(dt) {
+  // 提示目标
+  let target = null, text = '';
+  const px = player.pos.x, pz = player.pos.z;
+  // 道具
+  const g = gadgets.nearest(px, pz, 4.2);
+  if (g) {
+    target = { type: 'gadget', item: g };
+    text = g.locked ? `击败机械鼠王后解锁「${g.def.name}」` : `收集「${g.def.name}」`;
+  }
+  // 任意门
+  if (!target) {
+    for (const wp of world.waypointObjs) {
+      const d = Math.hypot(wp.x - px, wp.z - pz);
+      if (d < 3.6) {
+        if (!wp.active) { target = { type: 'wp', wp }; text = `激活任意门「${wp.name}」`; }
+        else if (player.unlocked.anydoor) { target = { type: 'wpActive', wp }; text = `按 M 打开地图传送`; }
+        break;
+      }
+    }
+  }
+  // 大雄
+  if (!target && world.npc && Math.hypot(world.npc.x - px, world.npc.z - pz) < 3.6) { target = { type: 'npc' }; text = '和大雄交谈'; }
+  // 四次元之门
+  if (!target && Math.hypot(0 - px, -34 - pz) < 6.5) {
+    const n = collectedCount();
+    target = { type: 'portal' };
+    text = n >= GADGETS.length ? '启动四次元之门' : `四次元之门尚未充能（${n} / ${GADGETS.length}）`;
+  }
+  promptTarget = target;
+  hud.setPrompt(target ? text : null);
+
+  if (target && input.hit('KeyE', 'interact')) {
+    if (target.type === 'gadget') {
+      const it = target.item;
+      if (it.locked) { hud.toast('机械鼠王守着这件道具，先击败它！', true); audio.sfx('click'); }
+      else collectGadget(it);
+    } else if (target.type === 'wp') {
+      activateWaypoint(target.wp);
+    } else if (target.type === 'npc') {
+      hud.dialogue(NPC_TIPS[npcTipIdx++ % NPC_TIPS.length], 5); audio.sfx('click');
+    } else if (target.type === 'portal') {
+      if (collectedCount() >= GADGETS.length) { showEnding(); }
+      else { hud.toast(`还需要找到 ${GADGETS.length - collectedCount()} 件道具`, true); audio.sfx('click'); }
+    }
+  }
+}
+
+function collectedCount() { let n = 0; for (const it of gadgets.items) if (it.collected) n++; return n; }
+
+function collectGadget(it) {
+  if (!gadgets.collect(it, player)) return;
+  player.unlock(it.def.id);
+  const n = collectedCount();
+  hud.showItemCard(it.def, n, GADGETS.length);
+  flashAmt = 0.35; flashCol = '#fff3c4';
+  if (it.def.id === 'translationjelly') { hud.revealed = true; hud.toast('翻译魔芋生效：世界地图已点亮全部标记'); }
+  if (it.def.id === 'searchstick') hud.toast('寻人手杖生效：会指向最近的未收集道具');
+  if (it.def.id === 'memorybread') hud.toast('记忆面包生效：生命上限 +30，攻击力 +15%');
+  if (it.def.id === 'anydoor') { player.refillDorayaki(); hud.toast('任意门生效：按 M 打开地图传送'); }
+  if (n >= GADGETS.length) {
+    world.portal.target = 1; world.portal.open = 0.01;
+    hud.toast('十二件道具全部集齐！回到空地的四次元之门吧', false, 5);
+    audio.sfx('complete');
+  }
+  doSave();
+}
+
+function activateWaypoint(wp) {
+  wp.active = true;
+  fx.ring(wp.x, wp.y + 0.4, wp.z, { r0: 0.5, r1: 7, color: '#ff8fc7', life: 0.6 });
+  fx.burst(wp.x, wp.y + 1.6, wp.z, { count: 18, colors: ['#ff8fc7', '#ffffff', '#ffd84d'], speed: 6, up: 0.6, size: 0.4, life: 0.6 });
+  audio.sfx('unlock');
+  hud.toast(`任意门「${wp.name}」已激活`);
+  doSave();
+}
+
+function showEnding() {
+  endingSeen = true;
+  state = 'ending'; input.enabled = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  stats.time = playTime;
+  stats.maxRank = STYLE_RANKS[Math.max(stats.maxRank, player.style.maxRank)]?.rank || 'D';
+  const maxRank = STYLE_RANKS[Math.max(stats.maxRank, player.style.maxRank)]?.rank || 'D';
+  audio.sfx('complete');
+  flashAmt = 0.6; flashCol = '#ffffff';
+  fx.burst(player.pos.x, player.pos.y + 1.2, player.pos.z, { count: 60, colors: ['#ffe08a', '#ffffff', '#9fe8ff', '#ff8fc7'], speed: 12, up: 0.9, size: 0.55, life: 1.2 });
+  hud.showEnding({ time: playTime, maxRank, maxCombo: stats.maxCombo, kills: stats.kills, hits: stats.hits, perfectDodges: stats.perfectDodges });
+  doSave();
+}
+
+// ---------- 主循环 ----------
+const clock = new THREE.Clock();
+let curRegion = null, regionToastT = 0;
+
+function frame() {
+  requestAnimationFrame(frame);
+  const rawDt = Math.min(clock.getDelta(), 0.05);
+  const dt = rawDt;
+  time += dt;
+  const reg = regionAt(player.pos.x, player.pos.z);
+
+  // 帧率统计
+  fpsAcc += dt; fpsFrames++; fpsTimer += dt;
+  if (fpsTimer >= 0.5) { fpsVal = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0; fpsTimer = 0; }
+
+  if (state === 'playing' || state === 'dead' || state === 'ending') {
+    if (state === 'playing') playTime += dt;
+    // 动态分辨率（每 1.2 秒评估一次）
+    resTimer += dt;
+    if (resTimer >= 1.2 && state === 'playing') {
+      resTimer = 0;
+      const target = 57;
+      if (fpsVal < 50 && dynRes > 0.6) { dynRes = Math.max(0.6, dynRes - 0.08); applySize(true); }
+      else if (fpsVal < 46 && dynRes <= 0.62 && dynFog > 0.7) { dynFog = Math.max(0.7, dynFog - 0.08); applySize(true); }
+      else if (fpsVal > 58.5 && dynRes < 1) { dynRes = Math.min(1, dynRes + 0.04); applySize(true); }
+    }
+
+    input.beginFrame();
+
+    // 暂停 / 地图 / 交互键
+    if (state === 'playing') {
+      if (input.hit('Escape')) { openPause(); input.endFrame(); renderAll(dt); return; }
+      if (input.hit('KeyM')) { openMap(); input.endFrame(); renderAll(dt); return; }
+    } else if (state === 'dead') {
+      if (input.hit('KeyE', 'interact', 'Space')) { respawnPlayer(); }
+    }
+
+    // 主更新
+    const hitstop = player.hitstop > 0 && state === 'playing';
+    const pdt = hitstop ? dt * 0.05 : dt;
+    const eScale = hitstop ? 0.05 : (player.slowT > 0 ? 0.3 : 1);
+    if (state === 'playing' || state === 'dead') {
+      player.update(pdt, input, { world, enemies, fx, audio, hud }, dt);
+      enemies.update(dt, player, eScale);
+      if (state === 'playing') updateInteraction(dt);
+    } else if (state === 'ending') {
+      player.update(pdt, input, { world, enemies, fx, audio, hud }, dt);
+      player.dora.animate(dt, { mode: 'victory', speed: 0, t: 0, attack: null, vy: 0, combat: false, copter: false });
+    }
+
+    // Boss 触发
+    if (state === 'playing' && !enemies.bossDefeated && !enemies.bossActive) {
+      const d = Math.hypot(player.pos.x - BOSS.x, player.pos.z - BOSS.z);
+      if (d < BOSS.arena + 6) {
+        enemies.spawnBoss();
+        hud.toast('机械鼠王出现了！击败它夺回时光机', true, 4);
+        player.shake(0.6, 0.5);
+      }
+    }
+    if (enemies.bossDefeated && !bossWasDefeated) { bossWasDefeated = true; doSave(); }
+
+    // 属性统计
+    stats.hits = Math.max(stats.hits, player.stats.hits);
+    stats.perfectDodges = Math.max(stats.perfectDodges, player.stats.perfectDodges);
+    stats.maxCombo = Math.max(stats.maxCombo, player.combo);
+    stats.maxRank = Math.max(stats.maxRank, player.style.maxRank);
+    stats.maxScore = Math.max(stats.maxScore, player.style.maxScore);
+
+    // 区域提示
+    if (reg && reg !== curRegion) {
+      curRegion = reg;
+      if (state === 'playing' && playTime > 3) hud.toast(`进入区域 · ${reg.name}`, false, 2.2);
+    }
+
+    // 自动存档
+    saveTimer += dt;
+    if (saveTimer > 12 && state === 'playing') { saveTimer = 0; doSave(); }
+
+    // 屏幕效果衰减
+    damageFlash = Math.max(0, damageFlash - dt * 2.2);
+    flashAmt = Math.max(0, flashAmt - dt * 2.5);
+    slowAmt = damp(slowAmt, player.slowT > 0 ? 1 : 0, 8, dt);
+    hud.setSpeedlines(player.state === 'dodge' || (player.state === 'attack' && player.attack && player.attack.id === 'dashPunch'));
+
+    input.endFrame();
+  } else {
+    // 标题 / 暂停 / 地图：不推进游戏逻辑
+    if (state === 'paused' && input.hit('Escape')) resumeGame();
+    if (state === 'map' && input.hit('KeyM', 'Escape')) closeMap();
+    input.endFrame();
+  }
+
+  // 世界环境始终更新（标题界面也有动态背景）
+  sky.update(dt, player.pos, camera);
+  terrain.update(dt, player.pos.x, player.pos.z, camera.position);
+  world.update(dt, player.pos.x, player.pos.z, camera);
+  gadgets.update(dt, time, enemies.bossDefeated, player.pos.x, player.pos.z);
+  fx.update(dt, camera);
+  audio.update(dt);
+
+  if (state === 'title') {
+    titleT += dt;
+    const a = titleT * 0.07 + 0.6;
+    camera.position.set(Math.sin(a) * 13, 9.5 + Math.sin(titleT * 0.2) * 0.8, Math.cos(a) * 13 + 2);
+    camera.lookAt(0, 6.4, -2);
+    player.dora.animate(dt, { mode: 'idle', speed: 0, t: 0, attack: null, vy: 0, combat: false, copter: false });
+    player.dora.root.position.copy(player.pos);
+    player.dora.root.rotation.y = Math.PI + Math.sin(titleT * 0.4) * 0.3;
+    player.shadow.position.set(player.pos.x, heightAt(player.pos.x, player.pos.z) + 0.04, player.pos.z);
+  }
+
+  // HUD
+  if (state !== 'title') {
+    const n = collectedCount();
+    let qtext = '寻找散落在野比市的道具';
+    if (n >= GADGETS.length) qtext = endingSeen ? '自由探索 · 野比市欢迎你' : '回到空地的四次元之门';
+    else if (player.unlocked.searchstick) {
+      let best = null, bd = 1e9;
+      for (const it of gadgets.items) { if (it.collected) continue; const d = Math.hypot(it.x - player.pos.x, it.z - player.pos.z); if (d < bd) { bd = d; best = it; } }
+      if (best) qtext = `寻人手杖指向「${best.def.name}」· ${Math.round(bd)}m`;
+    }
+    hudTimer += dt;
+    if (hudTimer > 0.08) {
+      hudTimer = 0;
+      hud.el.questCount.textContent = `${n} / ${GADGETS.length}`;
+      hud.el.questText.textContent = qtext;
+      hud.update(0.08, {
+        player, camera, fps: fpsVal, resScale: quality.pixelRatio * dynRes, region: reg,
+        boss: (enemies.bossActive && enemies.boss && !enemies.boss.dead && Math.hypot(enemies.boss.pos.x - player.pos.x, enemies.boss.pos.z - player.pos.z) < 95) ? enemies.boss : null,
+      });
+    }
+    hud.updateNumbers(dt, camera);
+    miniTimer += dt;
+    if (miniTimer > 0.08) { miniTimer = 0; hud.drawMinimap(player, gadgets.items, enemies.enemies, world.waypointObjs, n); }
+  }
+
+  renderAll(dt);
+}
+
+function renderAll(dt) {
+  if (postfx.enabled) {
+    postfx.render(dt, { damage: damageFlash, slow: slowAmt, flash: flashAmt, flashColor: flashCol });
+  } else {
+    renderer.setRenderTarget(null);
+    renderer.render(scene, camera);
+  }
+}
+
+// ---------- 调试 / 自动化测试接口 ----------
+window.__dora = {
+  get state() { return state; },
+  get time() { return playTime; },
+  player, enemies, gadgets, world, terrain, sky, hud, input, audio, camera, renderer, scene, postfx, fx,
+  stats: () => ({ collected: collectedCount(), total: GADGETS.length, fps: fpsVal, res: quality.pixelRatio * dynRes, kills: stats.kills, state, bossDefeated: enemies.bossDefeated, bossActive: enemies.bossActive, errors: window.__doraErrors.slice() }),
+  start: (auto) => startGame(auto),
+  teleport: (x, z) => { player.pos.set(x, heightAt(x, z) + 0.2, z); player._camPos = null; },
+  collectNearest: () => { const it = gadgets.nearest(player.pos.x, player.pos.z, 6); if (it) { collectGadget(it); return true; } return false; },
+  giveAll: () => { for (const it of gadgets.items) if (!it.collected) { it.collected = true; it.group.visible = false; player.unlock(it.def.id); } hud.revealed = true; world.portal.target = 1; },
+  unlockAll: () => { for (const it of gadgets.items) player.unlock(it.def.id); },
+  spawnBoss: () => enemies.spawnBoss(),
+  damageBoss: (n) => { if (enemies.boss && !enemies.boss.dead) { enemies.boss.takeHit(n, { dir: 0, knock: 0, heavy: true }); } },
+  hurt: (n) => player.takeDamage(n, null),
+  openMap, closeMap, openPause, resumeGame, showEnding,
+  resetDyn: () => { dynRes = 1; dynFog = 1; applySize(true); },
+};
+
+// ---------- 启动 ----------
+boot();
+frame();
