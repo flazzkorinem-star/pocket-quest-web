@@ -148,7 +148,7 @@ export class Hero {
     for (const grp of [this.brows, this.cannon]) { grp.userData.noMerge = false; mergeVC(grp, { toonMat: this.mat, unlitMat: unlit, unlitThreshold: 0.5 }); grp.userData.noMerge = true; }
     for (const w of [this.wingL, this.wingR]) mergeVC(w, { toonMat: this.mat, unlitMat: unlit, unlitThreshold: 9 });
     // 刚性蒙皮：6 个动画部件合成 SkinnedMesh（卡通 / 自发光 / 描边各 1 个 draw call，原先 10 个）
-    try { this._buildSkinned([body, head, this.armL, this.armR, this.legL, this.legR]); } catch (e) { console.warn('hero skinning failed', e); }
+    // 注：刚性蒙皮合批（_buildSkinned）在部分安卓 WebGL1 设备上不显示，且实测无性能收益，故保留按部件合批
   }
 
   _buildSkinned(parts) {

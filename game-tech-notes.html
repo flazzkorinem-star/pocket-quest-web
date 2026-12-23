@@ -124,6 +124,7 @@
       <tr><td>云上高原悬停</td><td class="n">60.0</td><td class="n">18.8ms</td><td class="n">59.7</td><td class="n">20.5ms</td><td class="n">55.8</td></tr>
       <tr><td><b>结论</b></td><td colspan="2" class="ok">稳定 60（最低 59.8）</td><td colspan="2" class="ok">达标（最低 58.3）</td><td class="bad">未达标</td></tr>
     </table>
+    <p class="muted">复测说明：后续在宿主机同时运行其他安卓模拟器（宿主 CPU 占用约 80%）时复测 6×，最低帧率在 47.5–53.8 之间波动。CPU 节流本身是按比例降速，宿主负载会叠加进去，所以上表以宿主空闲时的数据为准；宿主有负载时的结果只作为波动范围参考。</p>
     <h3>优化前后对比（6× 节流，同一流程）</h3>
     <table>
       <tr><th>阶段</th><th class="n">战斗 FPS</th><th class="n">draw call</th><th class="n">三角形</th></tr>
@@ -141,6 +142,26 @@
     </ul>
   </section>
 
+  <h2>六（续）、Android 模拟器实测（2026-12-23）</h2>
+  <section class="card">
+    <p class="muted">环境：官方 Android Emulator 37.3 + Android 11 Google Play 镜像（x86_64，2 核 CPU、2GB 内存、720×1600、Chrome 83.0.4103），用 adb reverse 访问本地服务，通过 Chrome DevTools 远程协议采集数据。</p>
+    <h3>发现并修复的兼容性问题</h3>
+    <ul>
+      <li class="bad">修复前：Chrome 83 不支持 <code>&lt;script type="importmap"&gt;</code>，模块报 <code>Failed to resolve module specifier "three"</code>，<b>游戏在旧版安卓 Chrome / WebView 上完全无法启动</b>。</li>
+      <li class="ok">修复后：所有模块改为相对路径导入，不再依赖 import maps；CSS 的 <code>inset</code> 改为显式的 top/right/bottom/left，<code>aspect-ratio</code> 改用 padding 撑比例；补上 flex <code>gap</code> 不支持时的兜底样式，并增加 WebGL 不可用提示。截图确认 Chrome 83 下画面、HUD、小地图和触屏按钮都正常。</li>
+      <li class="ok">刚性蒙皮合批在这台设备（WebGL1）上看不到主角，而且 A/B 测试没有性能收益，已回退到按部件合批。</li>
+    </ul>
+    <h3>帧率数据（同一模拟器、同一 Chrome）</h3>
+    <table>
+      <tr><th>页面</th><th class="n">FPS</th><th>说明</th></tr>
+      <tr><td>纯 DOM 动画页（无 WebGL）</td><td class="n">26.2</td><td>一个方块平移，没有任何 3D 内容</td></tr>
+      <tr><td>纯 WebGL 清屏页</td><td class="n">23–35</td><td>每帧只做一次 clear</td></tr>
+      <tr><td>最小 three.js 场景</td><td class="n">26.6</td><td>单个旋转模型</td></tr>
+      <tr><td>本游戏「流畅」档 <code>?bench=1</code></td><td class="n">11.7–17.3</td><td>主线程每帧约 3.1ms，16 个 draw call，160×299 画布</td></tr>
+    </table>
+    <p><b>结论：</b>这台模拟器的显示合成走的是软件 GLES 转译管线（HWC 漏帧计数持续上涨），空白页面都跑不到 60 帧，所以它测不出这个游戏在真机上能否 60 帧，只能作为兼容性验证。游戏每帧主线程只用约 3ms（16.7ms 预算的 18%），可见瓶颈在模拟器显示通路。<span class="warn">低端安卓真机能否稳定 60 帧还需要实体设备验证</span>：用手机 Chrome 打开 <code>?bench=1&amp;q=low</code>，约 40 秒出结论。</p>
+  </section>
+
   <h2>七、自动化回归</h2>
   <section class="card"><ul>
     <li class="ok">启动无报错；桌面和手机视口都能进入游戏，手机首次访问自动选「流畅」档并启用低配 UI。</li>
@@ -148,6 +169,8 @@
     <li class="ok">Boss 触发和击败后，慢时沙漏解锁；12 件发明逐一收集成功；6 座星门激活；地图传送；万象之门结算。</li>
     <li class="ok">凤尾羽自动复活 → 再次倒下 → 死亡界面 → 星门复活（复活能力重新充能）；暂停、画质切换重载、重置存档。</li>
     <li class="ok">手机端攻击按钮、地图 / 暂停按钮；已部署到 GitHub Pages 并在线验证。</li>
+    <li class="ok">无头 Chrome 自动回归（桌面 1280×800 高画质、手机 390×844 自动流畅档）：移动、跳跃、连招、四个技能、完美闪避、Boss、12 件发明全部收集、6 座星门、地图传送、复活 → 死亡 → 重生、暂停、结局、存档，全部通过，无报错。</li>
+    <li class="ok">Android 11 模拟器 Chrome 83：游戏能正常启动和游玩（见上一节截图结论）。</li>
   </ul></section>
 </main>
 </body>
