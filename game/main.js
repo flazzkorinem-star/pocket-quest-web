@@ -130,6 +130,8 @@ const hud = new HUD({
   onQuality: (key) => reloadWithQuality(key),
   onTeleport: (i) => teleportTo(i),
   onMapClose: () => closeMap(),
+  onMapOpen: () => openMap(),
+  onPause: () => openPause(),
   onRespawn: () => respawnPlayer(),
   onEndingContinue: () => { state = 'playing'; input.enabled = true; },
   onSetting: (k, v) => {

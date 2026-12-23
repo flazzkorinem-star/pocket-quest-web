@@ -50,6 +50,9 @@ export class HUD {
     this.el.respawnBtn.addEventListener('click', () => { if (this.cb.onRespawn) this.cb.onRespawn(); });
     this.el.endingContinue.addEventListener('click', () => { this.el.ending.classList.remove('show'); if (this.cb.onEndingContinue) this.cb.onEndingContinue(); });
     this.el.itemCard.addEventListener('click', () => { this.cardT = 0; this.el.itemCard.classList.remove('show'); });
+    const bm = document.querySelector('#btn-map'), bp = document.querySelector('#btn-pause');
+    if (bm) bm.addEventListener('click', () => { if (this.cb.onMapOpen) this.cb.onMapOpen(); });
+    if (bp) bp.addEventListener('click', () => { if (this.cb.onPause) this.cb.onPause(); });
     this.el.sens.addEventListener('input', () => { if (this.cb.onSetting) this.cb.onSetting('sens', parseFloat(this.el.sens.value)); });
     this.el.vol.addEventListener('input', () => { if (this.cb.onSetting) this.cb.onSetting('vol', parseFloat(this.el.vol.value)); });
     this.el.musicToggle.addEventListener('click', () => {
