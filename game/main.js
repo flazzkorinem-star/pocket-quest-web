@@ -379,8 +379,9 @@ function showEnding() {
   state = 'ending'; input.enabled = false;
   if (document.pointerLockElement) document.exitPointerLock();
   stats.time = playTime;
-  stats.maxRank = STYLE_RANKS[Math.max(stats.maxRank, player.style.maxRank)]?.rank || 'D';
-  const maxRank = STYLE_RANKS[Math.max(stats.maxRank, player.style.maxRank)]?.rank || 'D';
+  const maxRankIdx = Math.max(Number(stats.maxRank) || 0, player.style.maxRank);
+  stats.maxRank = maxRankIdx;
+  const maxRank = STYLE_RANKS[maxRankIdx]?.rank || 'D';
   audio.sfx('complete');
   flashAmt = 0.6; flashCol = '#ffffff';
   fx.burst(player.pos.x, player.pos.y + 1.2, player.pos.z, { count: 60, colors: ['#ffe08a', '#ffffff', '#9fe8ff', '#ff8fc7'], speed: 12, up: 0.9, size: 0.55, life: 1.2 });
