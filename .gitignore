@@ -13,3 +13,7 @@ deploy/
 .scen.mjs
 .metrics.mjs
 .devbench.mjs
+.blank*.html
+.andro.mjs
+.regress.mjs
+.probe*.mjs

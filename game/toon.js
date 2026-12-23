@@ -1,5 +1,5 @@
 // 卡通渲染材质与描边工具
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 
 // 4 阶明暗渐变贴图
 function makeGradient(steps = [90, 150, 215, 255]) {

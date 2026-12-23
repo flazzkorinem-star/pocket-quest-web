@@ -1,5 +1,5 @@
 // 波可：万象包奇遇 — 入口与主循环
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { QUALITY, REGIONS, GADGETS, WAYPOINTS, BOSS, SAVE_KEY, PLAYER, STYLE_RANKS, WORLD } from './config.js';
 import { clamp, damp, lerp } from './utils.js';
 import { AudioSys } from './audio.js';

@@ -1,5 +1,5 @@
 // 敌人：锈齿鼠军团（兵/飞行/重甲/鼠王 Boss）与营地管理
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { toon, geo, addOutline, basic, mergeVC, vcToon } from './toon.js';
 import { heightAt } from './terrain.js';
 import { clamp, damp, dampAngle, wrapAngle, lerp, TAU, makeRng } from './utils.js';
@@ -517,7 +517,7 @@ export class EnemyManager {
 
   _fillCamp(camp) {
     const types = camp.type === 'mix' ? ['grunt', 'grunt', 'flyer', 'brute'] : camp.type === 'brute' ? ['brute', 'grunt'] : camp.type === 'flyer' ? ['flyer', 'flyer', 'flyer'] : ['grunt', 'grunt', 'grunt'];
-    const n = Math.min(camp.count, types.length);
+    const n = Math.min(camp.count, types.length, this.quality && this.quality.liteSky ? 3 : 99);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * TAU + Math.random();
       const r = 2 + Math.random() * 4;

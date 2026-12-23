@@ -1,5 +1,5 @@
 // 玩家：波可控制器、镜头、动作连招 / 闪避 / 技能 / 风格评价
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { Hero } from './hero.js';
 import { heightAt } from './terrain.js';
 import { clamp, damp, dampAngle, wrapAngle, lerp, TAU } from './utils.js';

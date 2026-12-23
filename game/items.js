@@ -1,5 +1,5 @@
 // 万象包发明：基座、旋转 3D 图标、光柱与拾取逻辑
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { toon, basic, geo, addOutline, mergeVC, vcToon, freezeStatic } from './toon.js';
 
 const ICON_MAT = vcToon({ color: 0xfff2c0, power: 2.0, strength: 0.45 });

@@ -1,5 +1,5 @@
 // 特效：GPU 粒子池、冲击波环、斩击弧光、伤害数字回调
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { clamp, lerp, TAU } from './utils.js';
 
 export class FX {

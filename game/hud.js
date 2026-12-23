@@ -1,5 +1,5 @@
 // HUD / 小地图 / 大地图 / 道具卡 / 伤害数字 / 触屏按钮 / 菜单
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { heightAt, colorAt, slopeAt, regionAt } from './terrain.js';
 import { REGIONS, GADGETS, WAYPOINTS, STYLE_RANKS, QUALITY, PLAYER } from './config.js';
 import { clamp, formatTime, TAU } from './utils.js';

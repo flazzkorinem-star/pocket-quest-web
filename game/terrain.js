@@ -1,5 +1,5 @@
 // 开放世界地形：解析高度场 + 分块流式加载 + 卡通配色 + 海面
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { fbm, clamp, lerp, smoothstep, hash2 } from './utils.js';
 import { WORLD, REGIONS, QUALITY } from './config.js';
 import { GRADIENT } from './toon.js';

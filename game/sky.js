@@ -1,5 +1,5 @@
 // 天空、太阳、云层与主光源
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { fbm, makeRng, TAU } from './utils.js';
 import { toon, geo } from './toon.js';
 

@@ -1,5 +1,5 @@
 // 世界内容：植被实例化、建筑地标、星门、碰撞体
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { heightAt, slopeAt } from './terrain.js';
 import { toon, basic, geo, addOutline, GRADIENT, mergeVC, vcToon, freezeStatic, bakeInstanced } from './toon.js';
 import { makeRng, TAU, clamp, smoothstep, lerp, hash2 } from './utils.js';

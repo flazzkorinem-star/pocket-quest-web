@@ -1,5 +1,5 @@
 // 后处理：HDR 场景 → 泛光 → ACES 色调映射 + 调色 + 暗角 + 受击/慢动作滤镜
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 
 const FS_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 

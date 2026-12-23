@@ -1,5 +1,5 @@
 // 原创主角「波可 Poko」：口袋精灵机器人 — 程序化建模 + 顶点色合批 + 卡通描边 + 程序化动画
-import * as THREE from 'three';
+import * as THREE from '../three/three.module.js';
 import { toon, basic, geo, addOutline, OUTLINE_MAT, OUTLINE_MAT_SOFT, mergeVC, vcToon } from './toon.js';
 import { clamp, damp, lerp, TAU } from './utils.js';
 
@@ -22,6 +22,9 @@ export class Hero {
     this.rollRot = 0; this.spinRot = 0;
     // 整个角色共用一个顶点色卡通材质（受击闪红只改这一份）
     this.mat = vcToon({ color: 0xffe6cc, power: 2.2, strength: 0.36 });
+    this.skinMat = vcToon({ color: 0xffe6cc, power: 2.2, strength: 0.36 });
+    this.skinUnlit = new THREE.MeshBasicMaterial({ vertexColors: true });
+    this.skinOutline = new THREE.MeshBasicMaterial({ color: 0x0a1c38, side: THREE.BackSide });
     this._build();
   }
 
@@ -135,7 +138,7 @@ export class Hero {
       for (const ch of part.children) if (ch.userData.noMerge) keep.push(ch);
       const tmp = new THREE.Group();
       for (const ch of [...part.children]) if ((ch.isMesh || (this.lite && part === head && this.eyes.includes(ch))) && !ch.userData.noMerge) { part.remove(ch); tmp.add(ch); }
-      tmp.position.set(0, 0, 0);
+      tmp.position.set(0, 0, 0); tmp.userData.heroTmp = true;
       part.add(tmp);
       mergeVC(tmp, this.lite && part === head ? { toonMat: this.mat, unlitMat: this._liteUnlit || (this._liteUnlit = new THREE.MeshBasicMaterial({ vertexColors: true })), unlitThreshold: 9 } : opts);
       for (const m of tmp.children) m.userData.heroMerged = true;
@@ -144,13 +147,65 @@ export class Hero {
     const unlit = new THREE.MeshBasicMaterial({ vertexColors: true });
     for (const grp of [this.brows, this.cannon]) { grp.userData.noMerge = false; mergeVC(grp, { toonMat: this.mat, unlitMat: unlit, unlitThreshold: 0.5 }); grp.userData.noMerge = true; }
     for (const w of [this.wingL, this.wingR]) mergeVC(w, { toonMat: this.mat, unlitMat: unlit, unlitThreshold: 9 });
+    // 刚性蒙皮：6 个动画部件合成 SkinnedMesh（卡通 / 自发光 / 描边各 1 个 draw call，原先 10 个）
+    try { this._buildSkinned([body, head, this.armL, this.armR, this.legL, this.legR]); } catch (e) { console.warn('hero skinning failed', e); }
+  }
+
+  _buildSkinned(parts) {
+    this.root.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
+    const B = () => ({ pos: [], nor: [], col: [], si: [], sw: [] });
+    const buckets = { toon: B(), unlit: B(), ol: B() };
+    const v = new THREE.Vector3(), m4 = new THREE.Matrix4(), nm = new THREE.Matrix3();
+    const toRemove = [];
+    parts.forEach((part, bi) => {
+      const tmp = part.children.find((c) => c.userData.heroTmp);
+      if (!tmp) return;
+      for (const m of tmp.children) {
+        if (!m.isMesh) continue;
+        const kind = m.userData.isOutline ? 'ol' : (m.material === this.mat ? 'toon' : 'unlit');
+        const b = buckets[kind];
+        const g = m.geometry; const P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color;
+        m4.multiplyMatrices(inv, m.matrixWorld); nm.getNormalMatrix(m4);
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(m4); b.pos.push(v.x, v.y, v.z);
+          if (N) { v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); b.nor.push(v.x, v.y, v.z); } else b.nor.push(0, 1, 0);
+          if (C) b.col.push(C.getX(i), C.getY(i), C.getZ(i)); else b.col.push(1, 1, 1);
+          b.si.push(bi, 0, 0, 0); b.sw.push(1, 0, 0, 0);
+        }
+        toRemove.push(m);
+      }
+    });
+    if (!buckets.toon.pos.length) return;
+    for (const m of toRemove) m.parent.remove(m);
+    const skeleton = new THREE.Skeleton(parts);
+    const mats = { toon: this.skinMat, unlit: this.skinUnlit, ol: this.skinOutline };
+    this.skinned = [];
+    for (const kind of ['toon', 'unlit', 'ol']) {
+      const b = buckets[kind];
+      if (!b.pos.length) continue;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+      if (kind !== 'ol') g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(b.si, 4));
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(b.sw, 4));
+      const sm = new THREE.SkinnedMesh(g, mats[kind]);
+      sm.frustumCulled = false;
+      sm.castShadow = kind === 'toon';
+      if (kind === 'ol') sm.userData.isOutline = true;
+      this.root.add(sm);
+      sm.updateMatrixWorld(true);
+      sm.bind(skeleton);
+      this.skinned.push(sm);
+    }
   }
 
   setCopter(on) { this.wings.visible = on; }
 
   flash(color = '#ff6b6b', amount = 0.9) {
     this.hurtFlash = 0.16;
-    this.mat.emissive.set(color); this.mat.emissiveIntensity = amount;
+    for (const m of [this.mat, this.skinMat]) { m.emissive.set(color); m.emissiveIntensity = amount; }
   }
 
   getHandWorld(out) { return this.armR.userData.hand ? this.armR.getWorldPosition(out) : out; }
@@ -262,7 +317,7 @@ export class Hero {
 
     if (this.hurtFlash > 0) {
       this.hurtFlash -= dt;
-      if (this.hurtFlash <= 0) { this.mat.emissive.setRGB(0, 0, 0); this.mat.emissiveIntensity = 1; }
+      if (this.hurtFlash <= 0) for (const m of [this.mat, this.skinMat]) { m.emissive.setRGB(0, 0, 0); m.emissiveIntensity = 1; }
     }
     this.cannon.visible = s.mode === 'shoot' && s.t < 0.75;
   }
