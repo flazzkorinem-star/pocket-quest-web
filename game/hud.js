@@ -7,6 +7,12 @@ import { clamp, formatTime, TAU } from './utils.js';
 const $ = (s) => document.querySelector(s);
 const _v = new THREE.Vector3();
 
+// 只在值变化时写 DOM，避免每次刷新都触发样式重算
+const _domCache = new WeakMap();
+function setText(el, v) { v = String(v); const c = _domCache.get(el) || {}; if (c.t !== v) { el.textContent = v; c.t = v; _domCache.set(el, c); } }
+function setStyle(el, prop, v) { const c = _domCache.get(el) || {}; const k = 's:' + prop; if (c[k] !== v) { el.style[prop] = v; c[k] = v; _domCache.set(el, c); } }
+function setClass(el, cls, on) { const c = _domCache.get(el) || {}; const k = 'c:' + cls; if (c[k] !== on) { el.classList.toggle(cls, on); c[k] = on; _domCache.set(el, c); } }
+
 export class HUD {
   constructor(cb) {
     this.cb = cb || {};
@@ -38,6 +44,8 @@ export class HUD {
     }
     this.mapReady = false;
     this.revealed = false;
+    this.dmgActive = 0;
+    this.lite = false;
     this._bind();
   }
 
@@ -101,7 +109,7 @@ export class HUD {
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
     });
   }
-  setInteractBtn(show) { if (this.el.interactBtn) this.el.interactBtn.classList.toggle('show', !!show); }
+  setInteractBtn(show) { if (this.el.interactBtn) setClass(this.el.interactBtn, 'show', !!show); }
 
   setLoading(text) { this.el.startLoading.textContent = text; }
   enableStart(label) { this.el.startBtn.disabled = false; this.el.startBtn.textContent = label || '开始冒险'; }
@@ -122,8 +130,8 @@ export class HUD {
     this.dialogueT = dur;
   }
   setPrompt(text) {
-    if (text) { this.el.promptText.textContent = text; this.el.prompt.classList.add('show'); }
-    else this.el.prompt.classList.remove('show');
+    if (text) { setText(this.el.promptText, text); setClass(this.el.prompt, 'show', true); }
+    else setClass(this.el.prompt, 'show', false);
     this.setInteractBtn(!!text);
   }
 
@@ -139,37 +147,48 @@ export class HUD {
   }
 
   spawnNumber(text, x, y, z, color, big = false, heal = false) {
+    // 低配模式：只显示重击 / 大数字，避免高频 DOM 更新
+    if (this.lite && !big && !heal) return;
     let d = null;
     for (const p of this.dmgPool) if (p.life <= 0) { d = p; break; }
-    if (!d) d = this.dmgPool[0];
-    d.el.textContent = text;
-    d.el.className = 'dmg' + (big ? ' big' : '') + (heal ? ' heal' : '');
+    if (!d) { let oldest = this.dmgPool[0]; for (const p of this.dmgPool) if (p.life < oldest.life) oldest = p; d = oldest; }
+    if (d.text !== text) { d.el.textContent = text; d.text = text; }
+    const cls = 'dmg' + (big ? ' big' : '') + (heal ? ' heal' : '');
+    if (d.cls !== cls) { d.el.className = cls; d.cls = cls; }
     if (color && !big) d.el.style.color = color;
     d.x = x + (Math.random() - 0.5) * 0.5; d.y = y; d.z = z;
-    d.life = d.max = 0.85; d.el.style.display = 'block';
+    d.life = d.max = 0.8;
+    if (!d.shown) { d.el.style.display = 'block'; d.shown = true; }
+    this.dmgActive = Math.max(1, this.dmgActive);
   }
 
   updateNumbers(dt, camera) {
+    if (this.dmgActive <= 0) return;
+    this._numAcc = (this._numAcc || 0) + dt;
+    if (this.lite && this._numAcc < 1 / 30) return; // 低配：数字以 30Hz 刷新
+    const step = this._numAcc; this._numAcc = 0;
     const w = window.innerWidth, h = window.innerHeight;
+    let alive = 0;
     for (const d of this.dmgPool) {
       if (d.life <= 0) continue;
-      d.life -= dt;
-      if (d.life <= 0) { d.el.style.display = 'none'; continue; }
+      d.life -= step;
+      if (d.life <= 0) { d.el.style.display = 'none'; d.shown = false; continue; }
+      alive++;
       const k = d.life / d.max;
       _v.set(d.x, d.y + (1 - k) * 1.1, d.z).project(camera);
       if (_v.z > 1) { d.el.style.opacity = '0'; continue; }
       const sx = (_v.x * 0.5 + 0.5) * w, sy = (-_v.y * 0.5 + 0.5) * h;
-      d.el.style.left = sx + 'px'; d.el.style.top = sy + 'px';
-      d.el.style.opacity = Math.min(1, k * 2.2);
-      d.el.style.transform = `translate(-50%,-50%) scale(${0.7 + (1 - k) * 0.5})`;
+      d.el.style.opacity = Math.min(1, k * 2.2).toFixed(2);
+      d.el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-50%) scale(${(0.7 + (1 - k) * 0.5).toFixed(2)})`;
     }
+    this.dmgActive = alive;
   }
 
   flashDodge() {
     this.el.dodgeFlash.style.opacity = '1';
     setTimeout(() => { this.el.dodgeFlash.style.opacity = '0'; }, 160);
   }
-  setSpeedlines(on) { this.el.speedlines.style.opacity = on ? '0.9' : '0'; }
+  setSpeedlines(on) { if (this.lite) return; setStyle(this.el.speedlines, 'opacity', on ? '0.9' : '0'); }
 
   update(dt, s) {
     // 计时器
@@ -180,10 +199,10 @@ export class HUD {
     if (!p) return;
     // 生命/能量
     const hpK = clamp(p.hp / p.maxHp, 0, 1);
-    this.el.hpBar.style.width = (hpK * 100) + '%';
-    this.el.hpText.textContent = `${Math.max(0, Math.ceil(p.hp))} / ${p.maxHp}`;
-    this.el.enBar.style.width = clamp(p.energy / p.maxEnergy, 0, 1) * 100 + '%';
-    this.el.enText.textContent = Math.round(p.energy);
+    setStyle(this.el.hpBar, 'width', (hpK * 100).toFixed(1) + '%');
+    setText(this.el.hpText, `${Math.max(0, Math.ceil(p.hp))} / ${p.maxHp}`);
+    setStyle(this.el.enBar, 'width', (clamp(p.energy / p.maxEnergy, 0, 1) * 100).toFixed(0) + '%');
+    setText(this.el.enText, Math.round(p.energy));
     // 风格
     const st = p.style;
     const rank = STYLE_RANKS[st.rank] || STYLE_RANKS[0];
@@ -195,39 +214,39 @@ export class HUD {
     }
     if (this.stylePopT > 0) { this.stylePopT -= dt; if (this.stylePopT <= 0) this.el.styleRank.classList.remove('pop'); }
     const showStyle = st.score > 30 || p.combo > 1;
-    this.el.styleBox.classList.toggle('show', showStyle);
+    setClass(this.el.styleBox, 'show', showStyle);
     const nextMin = STYLE_RANKS[Math.min(STYLE_RANKS.length - 1, st.rank + 1)].min;
     const prevMin = rank.min;
-    this.el.styleFill.style.width = clamp((st.score - prevMin) / Math.max(1, nextMin - prevMin), 0, 1) * 100 + '%';
-    this.el.combo.classList.toggle('show', p.combo > 1);
-    if (p.combo > 1) this.el.combo.innerHTML = `${p.combo} <small>COMBO</small>`;
+    setStyle(this.el.styleFill, 'width', (clamp((st.score - prevMin) / Math.max(1, nextMin - prevMin), 0, 1) * 100).toFixed(0) + '%');
+    setClass(this.el.combo, 'show', p.combo > 1);
+    if (p.combo > 1 && this._comboShown !== p.combo) { this._comboShown = p.combo; this.el.combo.innerHTML = `${p.combo} <small>COMBO</small>`; }
     // 技能栏
     const u = p.unlocked;
     const sk = [
-      ['shoot', 'aircannon', p.cd.shoot, 0.75, p.energy >= 15],
-      ['shrink', 'shrinkray', p.cd.shrink, 12, true],
-      ['slow', 'timemachine', p.cd.slow, 18, true],
-      ['stealth', 'stonehat', p.cd.stealth, 16, true],
-      ['heal', 'dorayaki', 0, 1, p.dorayaki > 0],
+      ['shoot', 'gust', p.cd.shoot, 0.75, p.energy >= 15],
+      ['shrink', 'prism', p.cd.shrink, 12, true],
+      ['slow', 'hourglass', p.cd.slow, 18, true],
+      ['stealth', 'cloak', p.cd.stealth, 16, true],
+      ['heal', 'puff', 0, 1, p.snacks > 0],
     ];
     for (const [key, item, cd, cdMax, ready] of sk) {
       const el = this.el.skills[key];
       const unlocked = !!u[item];
-      el.classList.toggle('locked', !unlocked);
-      el.classList.toggle('ready', unlocked && cd <= 0 && ready);
+      setClass(el, 'locked', !unlocked);
+      setClass(el, 'ready', unlocked && cd <= 0 && ready);
       const cdEl = el.querySelector('.cd'), cdt = el.querySelector('.cdt');
-      if (cd > 0) { cdEl.style.height = clamp(cd / cdMax, 0, 1) * 100 + '%'; cdt.textContent = Math.ceil(cd); }
-      else { cdEl.style.height = '0%'; cdt.textContent = key === 'heal' && unlocked ? p.dorayaki : ''; }
+      if (cd > 0) { setStyle(cdEl, 'height', (clamp(cd / cdMax, 0, 1) * 100).toFixed(0) + '%'); setText(cdt, Math.ceil(cd)); }
+      else { setStyle(cdEl, 'height', '0%'); setText(cdt, key === 'heal' && unlocked ? p.snacks : ''); }
     }
     // 性能
-    this.el.fps.textContent = Math.round(s.fps || 60);
-    this.el.resLabel.textContent = (s.resScale || 1).toFixed(2) + 'x';
+    setText(this.el.fps, Math.round(s.fps || 60));
+    setText(this.el.resLabel, (s.resScale || 1).toFixed(2) + 'x');
     // 区域
-    if (s.region) this.el.regionName.textContent = s.region.name;
+    if (s.region) setText(this.el.regionName, s.region.name);
     // Boss 血条
     const boss = s.boss;
-    this.el.bossBar.classList.toggle('show', !!boss);
-    if (boss) { this.el.bossFill.style.width = clamp(boss.hp / boss.maxHp, 0, 1) * 100 + '%'; this.el.bossPhase.textContent = '阶段 ' + (boss.phase || 1); }
+    setClass(this.el.bossBar, 'show', !!boss);
+    if (boss) { setStyle(this.el.bossFill, 'width', (clamp(boss.hp / boss.maxHp, 0, 1) * 100).toFixed(1) + '%'); setText(this.el.bossPhase, '阶段 ' + (boss.phase || 1)); }
   }
 
   // ---------- 地图 ----------
@@ -269,10 +288,10 @@ export class HUD {
     } else if (type === 'gadgetDone') {
       ctx.fillStyle = 'rgba(160,200,230,.8)'; ctx.beginPath(); ctx.arc(x, y, 3.6 * r, 0, TAU); ctx.fill();
     } else if (type === 'waypoint') {
-      ctx.fillStyle = '#ff8fc7'; ctx.strokeStyle = '#5a1038'; ctx.lineWidth = 1.2;
-      ctx.fillRect(x - 4 * r, y - 5 * r, 8 * r, 10 * r); ctx.strokeRect(x - 4 * r, y - 5 * r, 8 * r, 10 * r);
+      ctx.strokeStyle = '#4ff0d8'; ctx.lineWidth = 2.6 * r; ctx.beginPath(); ctx.arc(x, y, 4.6 * r, 0, TAU); ctx.stroke();
+      ctx.fillStyle = '#ffe27a'; ctx.beginPath(); ctx.arc(x, y, 1.8 * r, 0, TAU); ctx.fill();
     } else if (type === 'waypointOff') {
-      ctx.strokeStyle = 'rgba(255,143,199,.55)'; ctx.lineWidth = 1.4; ctx.strokeRect(x - 4 * r, y - 5 * r, 8 * r, 10 * r);
+      ctx.strokeStyle = 'rgba(79,240,216,.5)'; ctx.lineWidth = 1.6 * r; ctx.beginPath(); ctx.arc(x, y, 4.6 * r, 0, TAU); ctx.stroke();
     } else if (type === 'enemy') {
       ctx.fillStyle = '#ff4d6b'; ctx.beginPath(); ctx.arc(x, y, 3.4 * r, 0, TAU); ctx.fill();
     } else if (type === 'boss') {
@@ -349,7 +368,7 @@ export class HUD {
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(2,10,24,.75)'; ctx.strokeText(r.name, x, y);
       ctx.fillStyle = '#fff'; ctx.fillText(r.name, x, y);
     }
-    // 任意门
+    // 星门
     for (const wp of waypoints) { const [x, y] = toMap(wp.x, wp.z); this._drawMarker(ctx, x, y, wp.active ? 'waypoint' : 'waypointOff', 1.5); }
     // 道具
     for (const g of gadgets) {
@@ -364,7 +383,7 @@ export class HUD {
     this._drawMarker(ctx, px, py, 'player', Math.PI - player.yaw, 1.4);
     // 图例
     ctx.font = '12px "Microsoft YaHei", sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(255,255,255,.75)';
-    ctx.fillText('◆ 道具（需翻译魔芋显示）  ▮ 任意门  ● 敌人  ▲ 哆啦B梦', ox + 12, S - 26);
+    ctx.fillText('◆ 发明（需回声海螺显示）  ◎ 星门  ● 敌人  ▲ 波可', ox + 12, S - 26);
   }
 
   openMap() { this.el.mapOverlay.classList.add('show'); }
@@ -374,7 +393,7 @@ export class HUD {
     this.el.wpList.innerHTML = '';
     waypoints.forEach((wp, i) => {
       const b = document.createElement('button'); b.className = 'wp-btn' + (wp.active ? ' on' : '');
-      b.innerHTML = `<span>${wp.active ? '✦ ' : '○ '}${wp.name}</span><small>${wp.active ? (canTeleport ? '点击传送' : '已激活 · 需获得任意门') : '靠近任意门激活'}</small>`;
+      b.innerHTML = `<span>${wp.active ? '✦ ' : '○ '}${wp.name}</span><small>${wp.active ? (canTeleport ? '点击传送' : '已激活 · 需获得星门钥匙') : '靠近星门激活'}</small>`;
       b.disabled = !(wp.active && canTeleport);
       b.addEventListener('click', () => onTeleport(i));
       this.el.wpList.appendChild(b);

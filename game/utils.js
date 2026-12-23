@@ -1,4 +1,4 @@
-// 哆啦B梦：百宝袋奇遇 — 数学与工具函数
+// 波可：万象包奇遇 — 数学与工具函数
 export const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;

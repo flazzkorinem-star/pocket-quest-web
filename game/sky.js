@@ -31,7 +31,7 @@ function makeCloudTexture(size = 512) {
 export class Sky {
   constructor(scene, quality) {
     this.scene = scene;
-    this.group = new THREE.Group();
+    this.group = new THREE.Group(); this.group.matrixAutoUpdate = false;
     scene.add(this.group);
 
     // 天空穹顶
@@ -89,7 +89,7 @@ export class Sky {
       const m = new THREE.MeshBasicMaterial({ map: this.cloudTex, transparent: true, opacity: i === 0 ? 0.82 : 0.5, depthWrite: false, fog: false, side: THREE.DoubleSide, color: i === 0 ? '#ffffff' : '#ffeedd' });
       const p = new THREE.Mesh(planeGeo, m);
       p.rotation.x = Math.PI / 2; p.position.y = 260 + i * 90; p.renderOrder = -8 + i;
-      p.frustumCulled = false;
+      p.frustumCulled = false; p.visible = i === 0 || (quality.clouds || 12) > 8;
       this.group.add(p); this.cloudPlanes.push(p);
     }
 
@@ -121,6 +121,7 @@ export class Sky {
     this.puffs.instanceMatrix.needsUpdate = true;
     this.puffs.frustumCulled = false;
     this.group.add(this.puffs);
+    this.puffs.updateMatrixWorld(true); this.puffs.matrixWorldAutoUpdate = false;
     this._puffData = [];
 
     // 光源
@@ -144,6 +145,20 @@ export class Sky {
 
     scene.fog = new THREE.Fog('#cfe6ff', 120, quality.drawDist || 400);
     scene.background = new THREE.Color('#8fc8ee');
+    this.lite = !!quality.liteSky;
+    if (this.lite) {
+      // 低配：天空改为屏幕空间渐变背景，省掉穹顶 / 云层 / 云团 4 个 draw call 与大面积片元
+      const c = document.createElement('canvas'); c.width = 4; c.height = 256;
+      const ctx = c.getContext('2d');
+      const grd = ctx.createLinearGradient(0, 0, 0, 256);
+      grd.addColorStop(0, '#2f7fe6'); grd.addColorStop(0.42, '#7ab9f2'); grd.addColorStop(0.62, '#ffe6c2'); grd.addColorStop(0.7, '#e9f1fb'); grd.addColorStop(1, '#dfeaf6');
+      ctx.fillStyle = grd; ctx.fillRect(0, 0, 4, 256);
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      scene.background = tex;
+      this.dome.visible = false;
+      for (const p of this.cloudPlanes) p.visible = false;
+      this.puffs.visible = false;
+    }
     this.time = 0;
   }
 

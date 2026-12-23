@@ -1,4 +1,4 @@
-// 哆啦B梦：百宝袋奇遇 — 全局配置
+// 波可：万象包奇遇 — 全局配置
 export const WORLD = {
   half: 800,          // 世界半径（米）
   chunk: 100,         // 地形分块边长
@@ -19,13 +19,13 @@ export const PALETTE = {
 // 画质档位：低端安卓默认 low；桌面默认 high
 export const QUALITY = {
   low: {
-    label: '流畅', pixelRatio: 0.62, maxRatio: 0.75, minRatio: 0.45,
+    label: '流畅', pixelRatio: 0.6, maxRatio: 0.75, minRatio: 0.38, fpsCap: 60,
     post: false, bloom: 0, shadows: false, shadowSize: 512,
-    drawDist: 200, chunkRadius: 230, grass: 0, particles: 200, clouds: 6,
-    msaa: 0, vegDensity: 0.55, outline: true, waterDetail: 0, seg: 10,
+    drawDist: 160, chunkRadius: 190, grass: 0, particles: 120, clouds: 0,
+    msaa: 0, vegDensity: 0.42, outline: true, waterDetail: 0, seg: 8, antialias: false, liteSky: true,
   },
   medium: {
-    label: '均衡', pixelRatio: 0.85, maxRatio: 1.0, minRatio: 0.55,
+    label: '均衡', pixelRatio: 0.85, maxRatio: 1.0, minRatio: 0.55, fpsCap: 60,
     post: true, bloom: 0.55, shadows: true, shadowSize: 1024,
     drawDist: 330, chunkRadius: 370, grass: 500, particles: 320, clouds: 12,
     msaa: 0, vegDensity: 0.78, outline: true, waterDetail: 1, seg: 12,
@@ -45,85 +45,85 @@ export const QUALITY = {
 };
 
 export const REGIONS = [
-  { id: 'lot', name: '空地', en: 'VACANT LOT', x: 0, z: 0, r: 78, color: '#7ee0ff', desc: '一切开始的地方，水泥管与夕阳。' },
-  { id: 'town', name: '野比町', en: 'NOBI TOWN', x: -230, z: 120, r: 200, color: '#ffd36b', desc: '住宅、学校与公园，宁静的小镇。' },
-  { id: 'hill', name: '后山', en: 'BACK HILLS', x: 230, z: -150, r: 200, color: '#7be08f', desc: '森林与神社，山顶能望见整片大地。' },
-  { id: 'future', name: '未来都市', en: '22ND CENTURY', x: -240, z: -240, r: 165, color: '#b48bff', desc: '霓虹与高塔，机械鼠军团盘踞于此。' },
+  { id: 'lot', name: '风车广场', en: 'WINDMILL PLAZA', x: 0, z: 0, r: 78, color: '#7ee0ff', desc: '冒险开始的地方，大风车日夜转个不停。' },
+  { id: 'town', name: '暖阳镇', en: 'SUNNY TOWN', x: -230, z: 120, r: 200, color: '#ffd36b', desc: '住宅、学校与公园，宁静的小镇。' },
+  { id: 'hill', name: '松风山', en: 'PINEWIND PEAK', x: 230, z: -150, r: 200, color: '#7be08f', desc: '森林与山顶神社，能望见整座岛。' },
+  { id: 'future', name: '霓光城', en: 'NEON CITY', x: -240, z: -240, r: 165, color: '#b48bff', desc: '霓虹与高塔，锈齿鼠军团的老巢。' },
   { id: 'cloud', name: '云上高原', en: 'CLOUD PLATEAU', x: 80, z: 450, r: 170, color: '#ffffff', desc: '穿过云层的高原，风里都是自由。' },
-  { id: 'coast', name: '星之海岸', en: 'STAR COAST', x: 380, z: 290, r: 170, color: '#5fe1d0', desc: '浪花与灯塔，世界的东南尽头。' },
+  { id: 'coast', name: '星之海岸', en: 'STAR COAST', x: 380, z: 290, r: 170, color: '#5fe1d0', desc: '浪花与灯塔，晴空岛的东南尽头。' },
 ];
 
-// 12 件百宝袋道具（收集目标）
+// 12 件万象包发明（收集目标）
 export const GADGETS = [
   {
-    id: 'takecopter', name: '竹蜻蜓', en: 'TAKECOPTER', icon: 'takecopter', x: 24, z: 16, region: 'lot',
-    desc: '按空格二段跳，空中长按空格可悬停飞行。解锁空中连击。',
-    tip: '长按空格悬停，体力耗尽前可以一直飞。',
+    id: 'glider', name: '风翼背包', en: 'WIND WINGS', icon: 'glider', x: 24, z: 16, region: 'lot',
+    desc: '空格二段跳，空中长按空格展开风翼悬停飞行。解锁空中连击。',
+    tip: '长按空格悬停，能量耗尽前可以一直飞。',
   },
   {
-    id: 'anydoor', name: '任意门', en: 'ANYWHERE DOOR', icon: 'anydoor', x: -16, z: -24, region: 'lot',
-    desc: '按 M 打开世界地图，传送到已激活的任意门。',
-    tip: '靠近任意门即可激活它。',
+    id: 'warpkey', name: '星门钥匙', en: 'STAR KEY', icon: 'warpkey', x: -16, z: -24, region: 'lot',
+    desc: '按 M 打开世界地图，在已激活的星门之间传送。',
+    tip: '靠近星门按 E 即可激活。',
   },
   {
-    id: 'dorayaki', name: '铜锣烧', en: 'DORAYAKI', icon: 'dorayaki', x: -268, z: 132, region: 'town',
-    desc: '按 G 吃一个回复生命，共有 3 份，可在任意门补充。',
-    tip: '最爱的点心，永远能治愈伤痛。',
+    id: 'puff', name: '蜜糖云朵糕', en: 'HONEY PUFF', icon: 'puff', x: -268, z: 132, region: 'town',
+    desc: '按 G 吃一块回复生命，共 3 块，每次星门传送时补满。',
+    tip: '米洛爷爷的拿手点心。',
   },
   {
-    id: 'aircannon', name: '空气炮', en: 'AIR CANNON', icon: 'aircannon', x: -160, z: 68, region: 'town',
-    desc: '按 Q 发射冲击波，击退并击飞敌人。',
+    id: 'gust', name: '气浪手套', en: 'GUST GLOVE', icon: 'gust', x: -160, z: 68, region: 'town',
+    desc: '按 Q 打出气浪弹，击退并击飞敌人。',
     tip: '消耗 15 点能量，可以对空。',
   },
   {
-    id: 'shrinkray', name: '缩小灯', en: 'SHRINK RAY', icon: 'shrinkray', x: 152, z: -62, region: 'hill',
+    id: 'prism', name: '缩缩棱镜', en: 'MINI PRISM', icon: 'prism', x: 152, z: -62, region: 'hill',
     desc: '按 C 缩小前方扇形范围内的敌人 8 秒，缩小的敌人受到的伤害更高。',
     tip: '冷却 12 秒。',
   },
   {
-    id: 'stonehat', name: '石头帽', en: 'STONE HAT', icon: 'stonehat', x: 250, z: -178, region: 'hill',
-    desc: '按 V 隐身 6 秒，敌人会失去目标。',
+    id: 'cloak', name: '雾影斗篷', en: 'MIST CLOAK', icon: 'cloak', x: 250, z: -178, region: 'hill',
+    desc: '按 V 隐身 6 秒，敌人会丢失目标。',
     tip: '冷却 16 秒。',
   },
   {
-    id: 'memorybread', name: '记忆面包', en: 'MEMORY BREAD', icon: 'memorybread', x: -150, z: 190, region: 'town',
+    id: 'berry', name: '智慧莓', en: 'SAGE BERRY', icon: 'berry', x: -150, z: 190, region: 'town',
     desc: '永久提升生命上限 +30 与攻击力 +15%。',
-    tip: '吃掉书本？不，吃掉知识。',
+    tip: '酸酸甜甜，越吃越聪明。',
   },
   {
-    id: 'timemachine', name: '时光机', en: 'TIME MACHINE', icon: 'timemachine', x: -240, z: -240, region: 'future',
-    desc: '按 R 减缓时间 4 秒，敌人动作变慢，只有你还保持全速。',
-    tip: '击败盘踞在广场的机械鼠王才能取得。',
+    id: 'hourglass', name: '慢时沙漏', en: 'SLOWSAND GLASS', icon: 'hourglass', x: -240, z: -240, region: 'future',
+    desc: '按 R 让时间变慢 4 秒，敌人动作迟缓，只有你保持全速。',
+    tip: '锈齿鼠王守着它，先击败鼠王。',
     boss: true,
   },
   {
-    id: 'translationjelly', name: '翻译魔芋', en: 'TRANSLATION JELLY', icon: 'jelly', x: -305, z: -305, region: 'future',
-    desc: '点亮世界地图上所有道具与任意门标记。',
-    tip: '吃了它，什么语言都能听懂。',
+    id: 'shell', name: '回声海螺', en: 'ECHO SHELL', icon: 'shell', x: -305, z: -305, region: 'future',
+    desc: '点亮世界地图上的全部发明与星门标记。',
+    tip: '贴在耳边，能听见整座岛的声音。',
   },
   {
-    id: 'searchstick', name: '寻人手杖', en: 'SEARCH STICK', icon: 'searchstick', x: 392, z: 286, region: 'coast',
-    desc: '屏幕边缘的箭头会指向最近的未收集道具。',
-    tip: '找东西的必备神器。',
+    id: 'compass', name: '寻宝罗盘', en: 'SEEKER COMPASS', icon: 'compass', x: 392, z: 286, region: 'coast',
+    desc: '任务栏会实时指向最近的未收集发明。',
+    tip: '指针永远指向你想找的东西。',
   },
   {
-    id: 'hobbyhorse', name: '竹马', en: 'HOBBY HORSE', icon: 'hobbyhorse', x: 78, z: 448, region: 'cloud',
-    desc: '移动速度永久提升 25%，冲刺距离更远。',
-    tip: '虽然是玩具，但真的很快。',
+    id: 'board', name: '疾风滑板', en: 'GALE BOARD', icon: 'board', x: 78, z: 448, region: 'cloud',
+    desc: '移动速度永久提升 25%，闪避距离更远。',
+    tip: '踩上去就停不下来。',
   },
   {
-    id: 'revive', name: '复活液', en: 'REVIVE POTION', icon: 'revive', x: 36, z: 500, region: 'cloud',
-    desc: '倒下时自动复活一次并恢复 60% 生命，休息后再次充能。',
+    id: 'feather', name: '凤尾羽', en: 'PHOENIX PLUME', icon: 'feather', x: 36, z: 500, region: 'cloud',
+    desc: '倒下时自动复活一次并恢复 60% 生命，重新出发后再次充能。',
     tip: '关键时刻能救命。',
   },
 ];
 
-// 任意门传送点
+// 星门传送点
 export const WAYPOINTS = [
-  { id: 'lot', name: '空地', x: 4, z: 16 },
-  { id: 'town', name: '野比町', x: -224, z: 142 },
-  { id: 'hill', name: '后山', x: 206, z: -112 },
-  { id: 'future', name: '未来都市', x: -226, z: -206 },
+  { id: 'lot', name: '风车广场', x: 4, z: 16 },
+  { id: 'town', name: '暖阳镇', x: -224, z: 142 },
+  { id: 'hill', name: '松风山', x: 206, z: -112 },
+  { id: 'future', name: '霓光城', x: -226, z: -206 },
   { id: 'cloud', name: '云上高原', x: 74, z: 428 },
   { id: 'coast', name: '星之海岸', x: 372, z: 268 },
 ];
@@ -142,13 +142,13 @@ export const CAMPS = [
   { x: 428, z: 338, type: 'mix', count: 3, region: 'coast' },
 ];
 
-export const BOSS = { x: -240, z: -240, arena: 34, hp: 900, name: '机械鼠王', en: 'MECHA RAT KING' };
+export const BOSS = { x: -240, z: -240, arena: 34, hp: 900, name: '锈齿鼠王', en: 'RUSTFANG KING' };
 
 export const ENEMY_TYPES = {
-  grunt: { name: '机械鼠兵', hp: 70, speed: 4.6, damage: 8, range: 2.3, windup: 0.45, recover: 0.9, scale: 0.86, style: 100, radius: 0.62 },
-  flyer: { name: '飞鼠无人机', hp: 48, speed: 5.2, damage: 7, range: 15, windup: 0.8, recover: 1.4, scale: 0.85, style: 120, radius: 0.6, fly: 3.6 },
-  brute: { name: '重甲鼠', hp: 210, speed: 2.9, damage: 16, range: 3.2, windup: 0.75, recover: 1.3, scale: 1.75, style: 180, radius: 1.1 },
-  boss: { name: '机械鼠王', hp: 900, speed: 3.6, damage: 18, range: 4.4, windup: 0.7, recover: 1.1, scale: 3.0, style: 400, radius: 1.9 },
+  grunt: { name: '锈齿鼠兵', hp: 70, speed: 4.6, damage: 8, range: 2.3, windup: 0.45, recover: 0.9, scale: 0.86, style: 100, radius: 0.62 },
+  flyer: { name: '飞齿无人机', hp: 48, speed: 5.2, damage: 7, range: 15, windup: 0.8, recover: 1.4, scale: 0.85, style: 120, radius: 0.6, fly: 3.6 },
+  brute: { name: '重甲锈鼠', hp: 210, speed: 2.9, damage: 16, range: 3.2, windup: 0.75, recover: 1.3, scale: 1.75, style: 180, radius: 1.1 },
+  boss: { name: '锈齿鼠王', hp: 900, speed: 3.6, damage: 18, range: 4.4, windup: 0.7, recover: 1.1, scale: 3.0, style: 400, radius: 1.9 },
 };
 
 export const PLAYER = {
@@ -168,4 +168,4 @@ export const STYLE_RANKS = [
   { min: 6000, rank: 'SSS', label: '天下无双', color: '#ff4dd2' },
 ];
 
-export const SAVE_KEY = 'dorab-pocket-save-v1';
+export const SAVE_KEY = 'poko-wonders-save-v1';

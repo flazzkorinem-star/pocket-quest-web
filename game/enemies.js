@@ -1,6 +1,6 @@
-// 敌人：机械鼠军团（兵/飞行/重甲/鼠王 Boss）与营地管理
+// 敌人：锈齿鼠军团（兵/飞行/重甲/鼠王 Boss）与营地管理
 import * as THREE from 'three';
-import { toon, geo, addOutline, basic } from './toon.js';
+import { toon, geo, addOutline, basic, mergeVC, vcToon } from './toon.js';
 import { heightAt } from './terrain.js';
 import { clamp, damp, dampAngle, wrapAngle, lerp, TAU, makeRng } from './utils.js';
 import { ENEMY_TYPES, CAMPS, BOSS } from './config.js';
@@ -17,7 +17,43 @@ const EM = {
   dark: toon('#1d1930'),
 };
 
-function buildRat(type, scale) {
+const SHARED_UNLIT = new THREE.MeshBasicMaterial({ vertexColors: true });
+let SHARED_VC = null, SHARED_FLASH = null;
+function sharedMats() {
+  if (!SHARED_VC) {
+    SHARED_VC = vcToon({ color: 0xb48cff, power: 2.2, strength: 0.28 });
+    SHARED_FLASH = vcToon({ color: 0xffffff, power: 1.5, strength: 0.9 });
+    SHARED_FLASH.emissive.set('#ffffff'); SHARED_FLASH.emissiveIntensity = 0.75;
+  }
+  return [SHARED_VC, SHARED_FLASH];
+}
+// 模板缓存：每种敌人只建模 / 合批一次，之后 clone（共享几何与材质），刷怪不再卡顿
+const TEMPLATES = new Map();
+function getRat(type, scale, lite) {
+  const key = type + '|' + scale + '|' + (lite ? 1 : 0);
+  if (!TEMPLATES.has(key)) TEMPLATES.set(key, buildRat(type, scale, lite));
+  const tpl = TEMPLATES.get(key);
+  const g = tpl.group.clone(true);
+  const inner = g.children[0];
+  // 重新映射动画部件引用
+  const map = new Map();
+  const a = []; tpl.group.traverse((o) => a.push(o));
+  const b = []; g.traverse((o) => b.push(o));
+  for (let i = 0; i < a.length; i++) map.set(a[i], b[i]);
+  const ud = tpl.inner.userData;
+  inner.userData = {
+    inner,
+    head: ud.head ? map.get(ud.head) : undefined,
+    blade: ud.blade ? map.get(ud.blade) : undefined,
+    arms: ud.arms ? ud.arms.map((x) => map.get(x)) : undefined,
+    legs: ud.legs ? ud.legs.map((x) => map.get(x)) : undefined,
+  };
+  g.userData.inner = inner;
+  const toonMeshes = []; g.traverse((o) => { if (o.isMesh && o.material === SHARED_VC) toonMeshes.push(o); });
+  return { group: g, inner, toonMeshes };
+}
+
+function buildRat(type, scale, lite = false) {
   const g = new THREE.Group();
   const inner = new THREE.Group(); g.add(inner);
   const bodyMat = EM.body();
@@ -104,9 +140,26 @@ function buildRat(type, scale) {
       }
     }
   }
+  // 顶点色合批：每个动画部件合成 1 个卡通网格 + 1 个自发光网格（眼睛/发光件）
+  const [vcMat] = sharedMats();
+  // 低配：头/四肢直接并入身体（只保留整体前倾、弹跳与缩放预警），每只敌人 ≤2 个 draw call
+  const animParts = lite ? [inner.userData.blade].filter(Boolean) : [inner.userData.head, inner.userData.blade, ...(inner.userData.arms || []), ...(inner.userData.legs || [])].filter(Boolean);
+  for (const a of animParts) a.userData.noMerge = true;
+  const mopts = { toonMat: vcMat, unlitMat: SHARED_UNLIT };
+  mergeVC(inner, mopts);
+  for (const a of animParts) { if (a.isMesh) continue; a.userData.noMerge = false; mergeVC(a, mopts); a.userData.noMerge = true; }
   g.scale.setScalar(scale);
   g.userData.inner = inner;
-  return { group: g, inner, bodyMat, mats };
+  // 静止部件不再每帧重组矩阵（只保留 inner / 头 / 手臂 / 腿 / 旋翼）
+  const anim = new Set([inner, inner.userData.head, inner.userData.blade].filter(Boolean));
+  if (inner.userData.arms) for (const a of inner.userData.arms) anim.add(a);
+  if (inner.userData.legs) for (const l of inner.userData.legs) anim.add(l);
+  inner.traverse((o) => {
+    if (o === inner || anim.has(o)) return;
+    if (anim.has(o.parent)) { o.matrixAutoUpdate = false; o.updateMatrix(); return; }
+    o.matrixAutoUpdate = false; o.updateMatrix();
+  });
+  return { group: g, inner, bodyMat: vcMat, mats: [vcMat] };
 }
 
 export class Enemy {
@@ -126,8 +179,8 @@ export class Enemy {
     this.isBoss = type === 'boss'; this.fly = this.cfg.fly || 0;
     this.grounded = true; this.attackKind = null; this.spin = 0; this.hitPlayerOnce = false;
     this.poise = 0; this.summoned = false; this.phase = 1;
-    const built = buildRat(type, this.scale);
-    this.model = built.group; this.inner = built.inner; this.bodyMat = built.bodyMat;
+    const built = getRat(type, this.scale, !!(manager.quality && manager.quality.liteSky));
+    this.model = built.group; this.inner = built.inner; this.toonMeshes = built.toonMeshes; this._flashOn = false;
     this.model.position.copy(this.pos); this.model.rotation.y = this.yaw;
     manager.scene.add(this.model);
     this.bob = Math.random() * 6;
@@ -142,7 +195,8 @@ export class Enemy {
     const tdt = dt * timeScale;
     this.attackCd -= tdt;
     this.flash = Math.max(0, this.flash - dt * 6);
-    this.bodyMat.emissive.setRGB(1, 1, 1).multiplyScalar(this.flash * 0.9);
+    const fl = this.flash > 0.35;
+    if (fl !== this._flashOn) { this._flashOn = fl; const [n, f] = sharedMats(); for (const m of this.toonMeshes) m.material = fl ? f : n; }
     if (this.shrinkT > 0) { this.shrinkT -= tdt; if (this.shrinkT <= 0) this.model.scale.setScalar(this.scale); }
 
     const px = player.pos.x, pz = player.pos.z;
@@ -576,8 +630,14 @@ export class EnemyManager {
     for (const e of this.enemies) {
       if (e.removed) continue;
       const d = Math.hypot(e.pos.x - px, e.pos.z - pz);
-      if (!e.isBoss && d > 95 && e.state === 'idle') { e.model.visible = false; continue; }
-      e.model.visible = e.isBoss || e.dead || d < 85;
+      if (!e.isBoss && d > 95 && e.state === 'idle') {
+        if (e.model.visible) { e.model.visible = false; e.model.matrixWorldAutoUpdate = false; }
+        continue;
+      }
+      const show = e.isBoss || e.dead || d < 85;
+      e.model.visible = show;
+      if (show && e.model.matrixWorldAutoUpdate === false) { e.model.matrixWorldAutoUpdate = true; e.model.matrixWorldNeedsUpdate = true; }
+      if (!show) e.model.matrixWorldAutoUpdate = false;
       e.update(dt, player, timeScale, this.world);
     }
     // 清理

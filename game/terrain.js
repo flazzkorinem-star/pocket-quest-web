@@ -19,19 +19,19 @@ const COL = {
 
 export function heightAt(x, z) {
   let h = 2.2 + (fbm(x * 0.006 + 11, z * 0.006 + 5, 4) - 0.5) * 11 + (fbm(x * 0.021, z * 0.021, 3) - 0.5) * 2.2;
-  // 后山
+  // 松风山
   const hx = x - 235, hz = z + 155;
   h += Math.exp(-(hx * hx + hz * hz) / 22500) * 44 + Math.exp(-(hx * hx + hz * hz) / 4900) * 10;
   // 云上高原
   const cx = x - 80, cz = z - 460;
   h += Math.exp(-(cx * cx + cz * cz) / 14400) * 64 + Math.exp(-(cx * cx + cz * cz) / 3025) * 16;
-  // 未来都市平台
+  // 霓光城平台
   const fd = Math.hypot(x + 240, z + 240);
   h = lerp(h, 10.5 + (fbm(x * 0.04, z * 0.04, 2) - 0.5) * 1.2, smoothstep(180, 122, fd));
-  // 野比町
+  // 暖阳镇
   const td = Math.hypot(x + 230, z - 120);
   h = lerp(h, 4.0 + (fbm(x * 0.03 + 3, z * 0.03, 2) - 0.5) * 0.6, smoothstep(208, 138, td));
-  // 空地
+  // 风车广场
   const ld = Math.hypot(x, z);
   h = lerp(h, 4.6, smoothstep(68, 38, ld));
   // 星之海岸
@@ -78,7 +78,7 @@ export function colorAt(x, z, h, slope, out = tmpColor) {
   if (h < -0.2) { out.copy(COL.sea).lerp(COL.sandWet, clamp(1 + h * 0.25, 0, 1) * 0.5); return out; }
   if (h < 0.95) { out.copy(COL.sand).lerp(COL.sandWet, clamp((0.95 - h) * 1.2, 0, 1) * 0.5); return out; }
 
-  // 未来都市
+  // 霓光城
   if (fd < 175) {
     const k = smoothstep(175, 130, fd);
     out.copy(COL.grassA).lerp(COL.tech, k);
@@ -100,7 +100,7 @@ export function colorAt(x, z, h, slope, out = tmpColor) {
     out.copy(COL.grassA).lerp(COL.sand, k * 0.9);
     return out;
   }
-  // 空地
+  // 风车广场
   if (ld < 30) {
     out.copy(COL.lot).lerp(COL.lotDark, n * 0.5 + (n2 > 0.9 ? 0.3 : 0));
     return out;
@@ -110,7 +110,7 @@ export function colorAt(x, z, h, slope, out = tmpColor) {
     out.copy(COL.townGrass).lerp(COL.lot, k);
     return out;
   }
-  // 野比町
+  // 暖阳镇
   if (td < 205) {
     const k = smoothstep(205, 150, td);
     out.copy(COL.grassB).lerp(COL.townGrass, k * 0.75 + n * 0.2);
@@ -137,7 +137,7 @@ export class Terrain {
     this.scene = scene;
     this.quality = quality;
     this.size = WORLD.chunk;
-    this.group = new THREE.Group();
+    this.group = new THREE.Group(); this.group.matrixAutoUpdate = false;
     scene.add(this.group);
     this.material = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: GRADIENT });
     this.material.polygonOffset = true; this.material.polygonOffsetFactor = 0.6; this.material.polygonOffsetUnits = 1;
@@ -202,6 +202,27 @@ export class Terrain {
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
+    // 低配水体：去掉噪声采样，仅保留双正弦法线 + 菲涅尔 + 高光，降低低端 GPU 片元开销
+    if (this.quality.waterDetail === 0) {
+      mat.fragmentShader = `
+        varying vec3 vWorld;
+        uniform float uTime, uFogNear, uFogFar;
+        uniform vec3 uDeep, uShallow, uSky, uSunDir, uCam, uFogColor;
+        void main(){
+          vec3 V = normalize(uCam - vWorld);
+          vec2 p = vWorld.xz;
+          float w1 = sin(p.x*0.35 + uTime*1.1) * 0.5 + sin(p.y*0.42 - uTime*0.8) * 0.5;
+          vec3 N = normalize(vec3(w1*0.12, 1.0, w1*0.1));
+          float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+          vec3 col = mix(uDeep, uShallow, 0.4 + w1*0.12);
+          col = mix(col, uSky, fres*0.7);
+          vec3 R = reflect(-normalize(uSunDir), N);
+          col += vec3(1.0, 0.95, 0.82) * pow(max(dot(R, V), 0.0), 90.0) * 1.4;
+          float dist = length(uCam - vWorld);
+          col = mix(col, uFogColor, smoothstep(uFogNear, uFogFar, dist));
+          gl_FragColor = vec4(col, 1.0);
+        }`;
+    }
     this.waterMat = mat;
     this.water = new THREE.Mesh(geo, mat);
     this.water.rotation.x = -Math.PI / 2;
@@ -236,6 +257,7 @@ export class Terrain {
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     this.group.add(mesh);
+    mesh.updateMatrixWorld(true); mesh.matrixWorldAutoUpdate = false;
     return mesh;
   }
 

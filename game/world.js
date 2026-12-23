@@ -1,7 +1,7 @@
-// 世界内容：植被实例化、建筑地标、任意门、碰撞体
+// 世界内容：植被实例化、建筑地标、星门、碰撞体
 import * as THREE from 'three';
 import { heightAt, slopeAt } from './terrain.js';
-import { toon, basic, geo, addOutline, GRADIENT, mergeStatic } from './toon.js';
+import { toon, basic, geo, addOutline, GRADIENT, mergeVC, vcToon, freezeStatic, bakeInstanced } from './toon.js';
 import { makeRng, TAU, clamp, smoothstep, lerp, hash2 } from './utils.js';
 import { REGIONS, WAYPOINTS, GADGETS, CAMPS, BOSS, WORLD, PALETTE } from './config.js';
 
@@ -37,7 +37,7 @@ export class World {
   constructor(scene, quality) {
     this.scene = scene;
     this.quality = quality;
-    this.group = new THREE.Group();
+    this.group = new THREE.Group(); this.group.matrixAutoUpdate = false;
     scene.add(this.group);
     this.colliders = [];
     this.excl = [];          // 植被排除区 {x,z,r}
@@ -46,11 +46,28 @@ export class World {
     this.npc = null;
     this.portal = null;
     this.bossArena = null;
+    this.drawMul = 1;
     this._mats = M;
     this._buildLandmarks();
     this._buildVegetation();
     // 合并静态建筑网格，显著减少 draw call
-    try { this.mergedBuckets = mergeStatic(this.group); } catch (e) { console.warn('mergeStatic failed', e); }
+    // 地标按 160m 空间格做顶点色合批（每格 ≤3 个 draw call），并按距离显隐
+    this.landmarkCells = [];
+    try {
+      const merged = mergeVC(this.group, { cellSize: 160, freeze: true, toonMat: vcToon() });
+      for (const m of merged) {
+        const bs = m.geometry.boundingSphere;
+        this.landmarkCells.push({ mesh: m, x: bs.center.x, z: bs.center.z, r: bs.radius });
+      }
+      this.mergedBuckets = merged.length;
+    } catch (e) { console.warn('mergeVC failed', e); }
+    // 动态节点：万象之门、星门光环、米洛爷爷的头、风车叶轮、浮空石
+    if (this.portal) this.portal.group.userData.dynamic = true;
+    for (const wp of this.waypointObjs) wp.ring.userData.dynamic = true;
+    if (this.npc) this.npc.head.userData.dynamic = true;
+    if (this.windmillHub) this.windmillHub.userData.dynamic = true;
+    if (this.floaters) for (const f of this.floaters) f.userData.dynamic = true;
+    freezeStatic(this.group);
   }
 
   addCircle(x, z, r) { this.colliders.push({ t: 0, x, z, r }); }
@@ -79,34 +96,34 @@ export class World {
   // ---------- 地标 ----------
   _buildLandmarks() {
     const G = this.group;
-    // ===== 空地 =====
+    // ===== 风车广场 =====
     this.exclude(0, 0, 34);
     this.exclude(0, -34, 14);
-    // 水泥管
-    const pipeMat = toon('#b9c0c8'); const pipeIn = toon('#6d7683');
-    [[-11, -4, 0.3], [-3, -9, 0.1], [7, -3, -0.2]].forEach(([x, z, ry]) => {
-      const g = new THREE.Group();
-      const outer = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 5.2, 16, 1, true), pipeMat);
-      outer.rotation.z = Math.PI / 2; outer.castShadow = true;
-      const inner = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 5.25, 16, 1, true), new THREE.MeshBasicMaterial({ color: '#4c5563', side: THREE.BackSide }));
-      inner.rotation.z = Math.PI / 2;
-      g.add(outer, inner);
+    this._windmill(-12, -6);
+    // 花坛
+    const bedMat = toon('#c98a5a'), flowerA = toon('#ff8fb8'), flowerB = toon('#ffe066'), bush = toon('#5cc466');
+    [[8, -6], [-4, 10], [14, 10]].forEach(([x, z], i) => {
       const y = heightAt(x, z);
-      g.position.set(x, y + 1.72, z); g.rotation.y = ry;
-      G.add(g);
-      this.addCircle(x, z, 1.8);
+      const bed = new THREE.Mesh(geo.cyl(2.0, 2.2, 0.5, 14), bedMat); bed.position.set(x, y + 0.25, z); bed.castShadow = true; G.add(bed);
+      const b1 = new THREE.Mesh(geo.ico(1.1, 1), bush); b1.position.set(x, y + 0.9, z); b1.scale.y = 0.7; G.add(b1);
+      for (let k = 0; k < 6; k++) {
+        const a = k / 6 * TAU + i;
+        const f = new THREE.Mesh(geo.sphere(0.22, 8, 6), k % 2 ? flowerA : flowerB);
+        f.position.set(x + Math.cos(a) * 1.4, y + 0.75, z + Math.sin(a) * 1.4); G.add(f);
+      }
+      this.addCircle(x, z, 2.2);
     });
     // 告示牌
-    this._sign(13, 5, '空地', 0.5);
-    // 四次元之门（终点）
+    this._sign(13, 5, '风车广场', 0.5);
+    // 万象之门（终点）
     this.portal = this._portal(0, -34);
     this.addCircle(0, -34, 2.2);
 
-    // ===== 大雄家 =====
+    // ===== 红顶小屋 =====
     this._house(-288, 92, 0.25, { w: 9.5, d: 7, h: 4.4, two: true, roof: M.roofRed, wall: M.cream, excl: 12 });
     this._yard(-288, 92, 12);
 
-    // ===== 野比町：街道 + 住宅 + 学校 + 公园 =====
+    // ===== 暖阳镇：街道 + 住宅 + 学校 + 公园 =====
     this._road(-350, 120, -112, 120, 8);
     this._road(-230, 14, -230, 226, 8);
     const houses = [
@@ -130,7 +147,7 @@ export class World {
     // 路灯
     for (let i = 0; i < 7; i++) this._lamp(-336 + i * 36, 126.5);
 
-    // ===== 后山 =====
+    // ===== 松风山 =====
     this._torii(252, -190, Math.PI * 0.08);
     this._shrine(258, -206);
     this._bigTree(235, -156);
@@ -145,7 +162,7 @@ export class World {
       m.receiveShadow = true; G.add(m);
     }
 
-    // ===== 未来都市 =====
+    // ===== 霓光城 =====
     this._futureCity();
 
     // ===== 云上高原 =====
@@ -154,10 +171,10 @@ export class World {
     // ===== 星之海岸 =====
     this._coast();
 
-    // ===== 任意门传送点 =====
+    // ===== 星门传送点 =====
     for (const wp of WAYPOINTS) this._waypoint(wp);
 
-    // ===== 大雄 NPC =====
+    // ===== 米洛爷爷 NPC =====
     this.npc = this._npc(6.5, -1.5);
     this.exclude(6.5, -1.5, 4);
   }
@@ -442,10 +459,9 @@ export class World {
       const s = 2.5 + (i % 4);
       const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), i % 2 ? M.cloud : M.stone);
       rock.position.set(px, y + 14 + (i % 3) * 7, pz); rock.scale.y = 0.7; rock.rotation.set(i, i * 2, i);
-      rock.userData.float = { base: rock.position.y, phase: i * 1.3, amp: 1.2 + (i % 3) * 0.6 }; rock.userData.noMerge = true;
+      rock.userData.float = { base: rock.position.y, phase: i * 1.3, amp: 1.2 + (i % 3) * 0.6 }; if (!this.quality.liteSky) rock.userData.noMerge = true;
       this.group.add(rock);
-      if (!this.floaters) this.floaters = [];
-      this.floaters.push(rock);
+      if (!this.quality.liteSky) { if (!this.floaters) this.floaters = []; this.floaters.push(rock); }
     }
   }
 
@@ -506,20 +522,48 @@ export class World {
     }
   }
 
+  _windmill(x, z) {
+    const y = heightAt(x, z);
+    const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = 0.5;
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.6, 10, 8), toon('#f6ead2')); tower.position.y = 5; tower.castShadow = true;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.1, 0.5, 8), toon('#2fc4b2')); band.position.y = 4;
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(2.2, 2.6, 8), toon('#ff8452')); cap.position.y = 11.3; cap.castShadow = true;
+    const door = new THREE.Mesh(geo.box(1.1, 1.9, 0.3), M.woodDark); door.position.set(0, 0.95, 2.35);
+    const win = new THREE.Mesh(geo.box(0.8, 0.8, 0.2), M.windowLit); win.position.set(0, 7, 1.85);
+    g.add(tower, band, cap, door, win);
+    const hub = new THREE.Group(); hub.position.set(0, 9.4, 1.9); hub.userData.noMerge = true;
+    const hubBall = new THREE.Mesh(geo.sphere(0.45, 10, 8), toon('#ffc83d'));
+    hub.add(hubBall);
+    for (let i = 0; i < 4; i++) {
+      const arm = new THREE.Group(); arm.rotation.z = i * Math.PI / 2;
+      const spar = new THREE.Mesh(geo.box(0.22, 6.2, 0.16), M.woodDark); spar.position.y = 3.1;
+      const sail = new THREE.Mesh(geo.box(1.4, 4.6, 0.08), toon(i % 2 ? '#fff4e0' : '#ffd6c4')); sail.position.set(0.8, 3.6, 0);
+      arm.add(spar, sail); hub.add(arm);
+    }
+    g.add(hub);
+    mergeVC(hub, { toonMat: vcToon() });
+    this.group.add(g);
+    this.windmillHub = hub;
+    this.addCircle(x, z, 2.7);
+  }
+
   _waypoint(wp) {
     const y = heightAt(wp.x, wp.z);
     const g = new THREE.Group(); g.position.set(wp.x, y, wp.z);
-    const frameMat = toon('#ff86c2', { emissive: '#ff3d9a', ei: 0.25 });
-    const postL = new THREE.Mesh(geo.box(0.42, 3.6, 0.5), frameMat); postL.position.set(-1.25, 1.8, 0); postL.castShadow = true;
-    const postR = postL.clone(); postR.position.x = 1.25;
-    const lintel = new THREE.Mesh(geo.box(3.3, 0.5, 0.7), frameMat); lintel.position.y = 3.75; lintel.castShadow = true;
-    const knob = new THREE.Mesh(geo.sphere(0.28, 10, 8), M.gold); knob.position.set(0, 3.75, 0.42);
+    // 星门：石质底座 + 双立柱 + 悬浮星环
+    const base = new THREE.Mesh(geo.cyl(1.9, 2.2, 0.45, 12), M.stone); base.position.y = 0.22; base.receiveShadow = true;
+    const pillarMat = toon('#2fc4b2', { emissive: '#108a80', ei: 0.3 });
+    const postL = new THREE.Mesh(geo.cyl(0.22, 0.3, 3.4, 8), pillarMat); postL.position.set(-1.4, 1.9, 0); postL.castShadow = true;
+    const postR = postL.clone(); postR.position.x = 1.4;
+    const capL = new THREE.Mesh(geo.ico(0.34, 0), M.gold); capL.position.set(-1.4, 3.75, 0);
+    const capR = capL.clone(); capR.position.x = 1.4;
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.12, 6, 20, Math.PI), pillarMat); arc.position.y = 3.6;
     const portalMat = new THREE.MeshBasicMaterial({ color: '#3a4a6a', transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, fog: false });
-    const portal = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 3.4), portalMat); portal.position.set(0, 1.9, 0); portal.userData.noMerge = true;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.08, 6, 24), basic('#ffd84d', { transparent: true, opacity: 0 })); ring.position.set(0, 1.9, 0.05); ring.userData.noMerge = true;
-    g.add(postL, postR, lintel, knob, portal, ring);
+    const portal = new THREE.Mesh(new THREE.CircleGeometry(1.15, 24), portalMat); portal.position.set(0, 2.2, 0); portal.userData.noMerge = true;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.08, 6, 24), basic('#ffe27a', { transparent: true, opacity: 0 })); ring.position.set(0, 2.2, 0.05); ring.userData.noMerge = true;
+    g.add(base, postL, postR, capL, capR, arc, portal, ring);
     this.group.add(g);
-    this.addCircle(wp.x - 1.25, wp.z, 0.5); this.addCircle(wp.x + 1.25, wp.z, 0.5);
+    this.addCircle(wp.x - 1.4, wp.z, 0.45); this.addCircle(wp.x + 1.4, wp.z, 0.45);
     this.exclude(wp.x, wp.z, 5);
     this.waypointObjs.push({ id: wp.id, name: wp.name, x: wp.x, z: wp.z, y, group: g, portal, ring, portalMat, active: false, t: Math.random() * 6 });
   }
@@ -555,24 +599,37 @@ export class World {
   }
 
   _npc(x, z) {
+    // 米洛爷爷：戴护目镜、留白胡子的发明家
     const y = heightAt(x, z);
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = Math.PI * 0.9;
-    const skin = toon('#ffd9b8');
-    const head = new THREE.Mesh(geo.sphere(0.36, 16, 12), skin); head.position.y = 1.52;
-    const hair = new THREE.Mesh(geo.sphere(0.39, 16, 10, ), toon('#20222c')); hair.position.set(0, 1.62, -0.05); hair.scale.set(1.02, 0.82, 1.02);
-    const glasses = new THREE.Group();
-    for (const s of [-0.14, 0.14]) {
-      const r = new THREE.Mesh(geo.torus(0.13, 0.025, 6, 14), M.black); r.position.set(s, 1.52, 0.33);
-      glasses.add(r);
-    }
-    const shirt = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.36, 0.72, 12), toon('#ffe066')); shirt.position.y = 0.86;
-    const armL = new THREE.Mesh(geo.capsule(0.09, 0.4, 6), skin); armL.position.set(-0.4, 0.92, 0); armL.rotation.z = 0.2;
-    const armR = armL.clone(); armR.position.x = 0.4; armR.rotation.z = -0.2;
-    const shorts = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.32, 12), toon('#3a6bd6')); shorts.position.y = 0.42;
-    const legL = new THREE.Mesh(geo.capsule(0.1, 0.26, 6), skin); legL.position.set(-0.15, 0.18, 0);
-    const legR = legL.clone(); legR.position.x = 0.15;
-    g.add(head, hair, glasses, shirt, armL, armR, shorts, legL, legR);
-    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; addOutline(o, 1.06); } });
+    const skin = toon('#f2c8a0'), coat = toon('#6b5bd6'), apron = toon('#c98a4a'), beard = toon('#f4f1ea');
+    const head = new THREE.Group(); head.position.y = 1.55;
+    const face = new THREE.Mesh(geo.sphere(0.34, 14, 10), skin);
+    const bd = new THREE.Mesh(geo.sphere(0.3, 12, 8), beard); bd.position.set(0, -0.2, 0.12); bd.scale.set(1, 0.8, 0.8);
+    const hairL = new THREE.Mesh(geo.sphere(0.16, 8, 6), beard); hairL.position.set(-0.3, 0.08, -0.05);
+    const hairR = hairL.clone(); hairR.position.x = 0.3;
+    const nose = new THREE.Mesh(geo.sphere(0.07, 8, 6), toon('#e8a07a')); nose.position.set(0, -0.02, 0.33);
+    const goggleBand = new THREE.Mesh(geo.torus(0.33, 0.035, 6, 20), M.black); goggleBand.rotation.x = Math.PI / 2; goggleBand.position.y = 0.16;
+    const gL = new THREE.Mesh(geo.cyl(0.1, 0.1, 0.08, 12), toon('#8fe8ff', { emissive: '#3ac8ff', ei: 0.5 })); gL.rotation.x = Math.PI / 2; gL.position.set(-0.12, 0.2, 0.3);
+    const gR = gL.clone(); gR.position.x = 0.12;
+    head.add(face, bd, hairL, hairR, nose, goggleBand, gL, gR);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 0.95, 12), coat); body.position.y = 0.82;
+    const ap = new THREE.Mesh(geo.box(0.42, 0.6, 0.06), apron); ap.position.set(0, 0.78, 0.33);
+    const armL = new THREE.Mesh(geo.capsule(0.08, 0.38, 6), coat); armL.position.set(-0.4, 0.9, 0); armL.rotation.z = 0.25;
+    const armR = armL.clone(); armR.position.x = 0.4; armR.rotation.z = -0.25;
+    const wrench = new THREE.Mesh(geo.box(0.06, 0.4, 0.06), M.concreteDark); wrench.position.set(0.5, 0.6, 0.08);
+    const legL = new THREE.Mesh(geo.capsule(0.09, 0.2, 6), toon('#3b3b4f')); legL.position.set(-0.13, 0.2, 0);
+    const legR = legL.clone(); legR.position.x = 0.13;
+    g.add(head, body, ap, armL, armR, wrench, legL, legR);
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+    for (const m of [face, body, armL, armR]) addOutline(m, 1.06);
+    // NPC 合批：身体与头部各自合成 1 个卡通网格 + 描边网格
+    head.userData.noMerge = true;
+    const npcMat = vcToon();
+    mergeVC(g, { toonMat: npcMat });
+    head.userData.noMerge = false; mergeVC(head, { toonMat: npcMat }); head.userData.noMerge = true;
+    for (const c of g.children) if (c !== head) { c.matrixAutoUpdate = false; c.updateMatrix(); }
+    g.userData.noMerge = true;
     this.group.add(g);
     this.addCircle(x, z, 0.55);
     return { group: g, x, z, y, head };
@@ -582,7 +639,7 @@ export class World {
   _buildVegetation() {
     const rng = makeRng(20261223);
     const density = this.quality.vegDensity;
-    const cellSize = 200;
+    const cellSize = 1600 / 6;
     const cells = new Map();
     const regionWeight = { hill: 5.2, cloud: 1.3, coast: 1.1, town: 1.0, future: 0, lot: 0.15 };
     const inExcl = (x, z, pad = 0) => {
@@ -592,14 +649,14 @@ export class World {
     const nearRoad = (x, z) => (Math.abs(z - 120) < 7 && x > -360 && x < -100) || (Math.abs(x + 230) < 7 && z > 4 && z < 236);
 
     // 200m 单元：树与岩石
-    for (let cz = -4; cz < 4; cz++) for (let cx = -4; cx < 4; cx++) {
-      const wx = cx * cellSize + 100, wz = cz * cellSize + 100;
+    for (let cz = -3; cz < 3; cz++) for (let cx = -3; cx < 3; cx++) {
+      const wx = cx * cellSize + cellSize / 2, wz = cz * cellSize + cellSize / 2;
       let w = 1.6;
       for (const r of REGIONS) {
         const d = Math.hypot(wx - r.x, wz - r.z);
         if (d < r.r * 1.15) w = Math.max(w, regionWeight[r.id] ?? 1.5);
       }
-      let n = Math.round(w * density * 3.6 * (0.75 + rng() * 0.5));
+      let n = Math.round(w * density * 6.4 * (0.75 + rng() * 0.5));
       const cell = { cx, cz, trees: [], rocks: [] };
       for (let i = 0; i < n; i++) {
         const x = cx * cellSize + rng() * cellSize, z = cz * cellSize + rng() * cellSize;
@@ -614,7 +671,7 @@ export class World {
         if (h > 50) type = 'cloud';
         cell.trees.push({ x, z, y: h, s: 0.75 + rng() * 0.7, type, rot: rng() * TAU, tint: rng() });
       }
-      const rn = Math.round(density * 3);
+      const rn = Math.round(density * 5.2);
       for (let i = 0; i < rn; i++) {
         const x = cx * cellSize + rng() * cellSize, z = cz * cellSize + rng() * cellSize;
         const h = heightAt(x, z);
@@ -625,9 +682,10 @@ export class World {
 
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
-    const trunkGeo = new THREE.CylinderGeometry(0.26, 0.42, 3.4, 6);
-    const leafGeo = new THREE.IcosahedronGeometry(1.5, 1);
-    const coneGeo = new THREE.ConeGeometry(1.55, 3.6, 7);
+    const lite = !!this.quality.liteSky;
+    const trunkGeo = new THREE.CylinderGeometry(0.26, 0.42, 3.4, lite ? 5 : 6, 1, lite);
+    const leafGeo = new THREE.IcosahedronGeometry(1.5, lite ? 0 : 1);
+    const coneGeo = new THREE.ConeGeometry(1.55, 3.6, lite ? 6 : 7, 1, lite);
     const rockGeo = new THREE.DodecahedronGeometry(0.9, 0);
     const trunkMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: GRADIENT });
     const leafMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: GRADIENT });
@@ -635,7 +693,7 @@ export class World {
 
     for (const cell of cells.values()) {
       const grp = new THREE.Group();
-      grp.userData.cx = cell.cx * cellSize + 100; grp.userData.cz = cell.cz * cellSize + 100;
+      grp.userData.cx = cell.cx * cellSize + cellSize / 2; grp.userData.cz = cell.cz * cellSize + cellSize / 2;
       const trees = cell.trees;
       if (trees.length) {
         const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, trees.length);
@@ -694,7 +752,19 @@ export class World {
         rm.castShadow = !!this.quality.shadows; rm.frustumCulled = false;
         grp.add(rm);
       }
-      if (grp.children.length) { this.group.add(grp); this.cells.push(grp); }
+      if (grp.children.length && this.quality.liteSky) {
+        // 低配：整格树木 + 岩石烘焙为 1 个顶点色网格（4 个 draw call → 1 个）
+        if (!this._vegVC) this._vegVC = new THREE.MeshToonMaterial({ color: '#ffffff', vertexColors: true, gradientMap: GRADIENT });
+        const baked = bakeInstanced(grp.children.filter((c) => c.isInstancedMesh), this._vegVC);
+        for (const ch of [...grp.children]) grp.remove(ch);
+        grp.add(baked);
+      }
+      if (grp.children.length) {
+        grp.matrixAutoUpdate = false;
+        for (const ch of grp.children) ch.matrixAutoUpdate = false;
+        this.group.add(grp); this.cells.push(grp);
+        grp.updateMatrixWorld(true); grp.matrixWorldAutoUpdate = false;
+      }
     }
 
     // 100m 单元：草与花（仅近处显示）
@@ -728,8 +798,10 @@ export class World {
         });
         gm.instanceMatrix.needsUpdate = true; if (gm.instanceColor) gm.instanceColor.needsUpdate = true;
         gm.frustumCulled = false;
-        const grp = new THREE.Group(); grp.userData.cx = wx; grp.userData.cz = wz; grp.add(gm);
+        gm.matrixAutoUpdate = false;
+        const grp = new THREE.Group(); grp.userData.cx = wx; grp.userData.cz = wz; grp.add(gm); grp.matrixAutoUpdate = false;
         this.group.add(grp); this.grassCells.push(grp);
+        grp.updateMatrixWorld(true); grp.matrixWorldAutoUpdate = false;
       }
     }
   }
@@ -737,24 +809,28 @@ export class World {
 
   update(dt, px, pz, camera) {
     const drawDist = this.scene.fog.far;
+    const mul = this.drawMul || 1;
     for (const c of this.cells) {
       const d = Math.hypot(c.userData.cx - px, c.userData.cz - pz);
-      c.visible = d < drawDist + 150;
+      c.visible = d < (drawDist + 150) * mul;
+    }
+    if (this.landmarkCells) for (const c of this.landmarkCells) {
+      c.mesh.visible = Math.hypot(c.x - px, c.z - pz) - c.r < drawDist * mul + 40;
     }
     if (this.grassCells) for (const c of this.grassCells) {
       const d = Math.hypot(c.userData.cx - px, c.userData.cz - pz);
-      c.visible = d < Math.min(drawDist, 140);
+      c.visible = d < Math.min(drawDist, 140) * mul;
     }
     if (this.floaters) for (const f of this.floaters) {
       const u = f.userData.float;
       f.position.y = u.base + Math.sin(performance.now() * 0.0006 + u.phase) * u.amp;
       f.rotation.y += dt * 0.1;
     }
-    // 任意门激活动画
+    // 星门激活动画
+    if (!this._wpColA) { this._wpColA = new THREE.Color('#ff9ad8'); this._wpColB = new THREE.Color('#3a4a6a'); }
     for (const wp of this.waypointObjs) {
       wp.t += dt;
-      const k = wp.active ? 1 : 0;
-      wp.portalMat.color.lerp(new THREE.Color(wp.active ? '#ff9ad8' : '#3a4a6a'), Math.min(1, dt * 4));
+      wp.portalMat.color.lerp(wp.active ? this._wpColA : this._wpColB, Math.min(1, dt * 4));
       wp.portalMat.opacity = lerp(wp.portalMat.opacity, wp.active ? 0.85 + Math.sin(wp.t * 3) * 0.1 : 0.55, Math.min(1, dt * 4));
       wp.ring.material.opacity = wp.active ? 0.7 + Math.sin(wp.t * 3) * 0.3 : 0;
       wp.ring.rotation.z += dt * 0.8;
@@ -770,6 +846,7 @@ export class World {
       this.portal.ring.scale.setScalar(sc); this.portal.ring2.scale.setScalar(sc);
       this.portal.core.scale.setScalar(sc);
     }
-    if (this.npc) this.npc.head.position.y = 1.52 + Math.sin(performance.now() * 0.002) * 0.02;
+    if (this.npc) this.npc.head.position.y = 1.55 + Math.sin(performance.now() * 0.002) * 0.02;
+    if (this.windmillHub) this.windmillHub.rotation.z -= dt * 0.6;
   }
 }

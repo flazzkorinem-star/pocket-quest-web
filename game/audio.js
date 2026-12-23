@@ -70,6 +70,15 @@ export class AudioSys {
 
   sfx(name, opt = {}) {
     if (!this.enabled) return;
+    // 同名音效 45ms 内只播一次，总并发声部上限（低端机音频线程也很吃紧）
+    const now = this.ctx.currentTime;
+    this._last = this._last || {};
+    if (this._last[name] !== undefined && now - this._last[name] < 0.045) return;
+    this._last[name] = now;
+    this._voices = (this._voices || []).filter((t) => t > now);
+    if (this._voices.length >= (this.maxVoices || 14)) return;
+    this._voices.push(now + 0.3);
+    if (this.lite && (name === 'hit' || name === 'punch')) { this.tone({ f: (name === 'hit' ? 520 : 170) * (opt.pitch || 1), f2: 80, dur: 0.08, type: 'triangle', vol: 0.22 }); return; }
     const p = opt.pitch || 1;
     switch (name) {
       case 'punch': this.noise({ dur: 0.09, vol: 0.22, freq: 900 * p, q: 1.2, f2: 300 }); this.tone({ f: 170 * p, f2: 70, dur: 0.1, type: 'triangle', vol: 0.28 }); break;

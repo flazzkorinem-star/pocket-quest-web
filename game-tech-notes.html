@@ -3,146 +3,152 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>哆啦B梦：百宝袋奇遇 · 技术与设计说明</title>
+<title>波可：万象包奇遇 · 技术与设计说明</title>
 <style>
-  :root { --bg:#061326; --panel:#0d2744; --line:#24506e; --ink:#eaf6ff; --muted:#9dbcd2; --cyan:#5fe0ff; --yellow:#ffd84d; --pink:#ff8fc7; --green:#7effb2; }
+  :root { --bg:#061326; --line:#24506e; --ink:#eaf6ff; --muted:#9dbcd2; --cyan:#5fe0ff; --yellow:#ffd84d; --coral:#ff8452; --green:#7effb2; }
   * { box-sizing: border-box; }
   body { margin: 0; background: radial-gradient(circle at 82% 0, #143f60, #061326 58%); color: var(--ink); font: 14px/1.75 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
-  main { max-width: 980px; margin: 0 auto; padding: 44px 22px 80px; }
-  header { padding: 28px 30px; border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(145deg, rgba(16, 52, 84, .9), rgba(6, 20, 38, .88)); box-shadow: 0 22px 70px rgba(0, 0, 0, .3); }
-  h1 { margin: 6px 0 8px; font-size: clamp(28px, 5vw, 44px); line-height: 1.1; letter-spacing: .02em; }
+  main { max-width: 1000px; margin: 0 auto; padding: 44px 22px 80px; }
+  header { padding: 28px 30px; border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(145deg, rgba(16, 52, 84, .9), rgba(6, 20, 38, .88)); }
+  h1 { margin: 6px 0 8px; font-size: clamp(28px, 5vw, 44px); line-height: 1.1; }
   h1 em { font-style: normal; color: var(--yellow); }
-  h2 { margin: 34px 0 12px; color: var(--cyan); font-size: 21px; letter-spacing: .04em; }
-  h3 { margin: 18px 0 6px; color: var(--yellow); font-size: 15px; }
+  h2 { margin: 34px 0 12px; color: var(--cyan); font-size: 21px; }
+  h3 { margin: 16px 0 6px; color: var(--yellow); font-size: 15px; }
   .kicker { color: var(--cyan); font-size: 11px; letter-spacing: .24em; font-weight: 800; }
   .muted { color: var(--muted); }
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .card { padding: 18px 20px; border: 1px solid var(--line); border-radius: 16px; background: rgba(9, 31, 54, .72); }
-  ul, ol { margin: 8px 0; padding-left: 20px; }
-  li { margin: 5px 0; }
+  ul, ol { margin: 8px 0; padding-left: 20px; } li { margin: 5px 0; }
   code { padding: 2px 6px; border-radius: 6px; background: #03111f; color: #baf0ff; font-size: 12px; }
   .pill { display: inline-block; padding: 4px 10px; margin: 3px 3px 0 0; border: 1px solid #3b6a88; border-radius: 9px; color: #cdefff; font-size: 12px; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-  th, td { padding: 9px 10px; border-bottom: 1px solid #1b4562; text-align: left; vertical-align: top; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid #1b4562; text-align: left; vertical-align: top; }
   th { color: #bfefff; white-space: nowrap; }
-  .ok { color: var(--green); font-weight: 700; }
-  .warn { color: var(--yellow); font-weight: 700; }
-  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .ok { color: var(--green); font-weight: 700; } .warn { color: var(--yellow); font-weight: 700; } .bad { color: #ff8fa0; font-weight: 700; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .bar a { color: #04162b; background: linear-gradient(135deg, #9feaff, #3fb4f0); padding: 8px 16px; border-radius: 10px; font-weight: 800; text-decoration: none; font-size: 13px; }
-  .num { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
-  .num div { padding: 12px 8px; text-align: center; border-radius: 14px; background: rgba(255, 255, 255, .05); border: 1px solid var(--line); }
-  .num b { display: block; font-size: 22px; color: var(--yellow); }
-  .num span { font-size: 11px; color: var(--muted); }
-  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } .num { grid-template-columns: repeat(2, 1fr); } th { white-space: normal; } }
+  .bar a.alt { background: rgba(255,255,255,.08); color: #d7ecff; border: 1px solid var(--line); }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } th { white-space: normal; } table { font-size: 12px; } }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <div class="kicker">DORA B-MON · POCKET ODYSSEY · 技术与设计说明</div>
-    <h1>哆啦B梦：<em>百宝袋奇遇</em></h1>
-    <p class="muted">浏览器 3D 开放世界动作冒险。操控哆啦B梦在野比市收集 12 件百宝袋道具，以鬼泣式连招与风格评价对抗机械鼠军团。全部模型、贴图、音效程序化生成，无外部素材依赖。</p>
-    <span class="pill">Three.js 0.160.1 / WebGL2</span><span class="pill">约 2.5km² 开放区域</span><span class="pill">12 件道具 + Boss</span><span class="pill">4 档画质 + 动态分辨率</span><span class="pill">触屏 / 键鼠 / 手柄</span>
-    <div class="bar"><a href="./index.html">▶ 开始游玩</a><a href="./README.md" style="background:rgba(255,255,255,.08);color:#d7ecff">README</a></div>
-    <div class="num">
-      <div><b>6</b><span>区域 / 生物群系</span></div>
-      <div><b>12</b><span>可收集道具</span></div>
-      <div><b>4</b><span>敌人类型（含 Boss）</span></div>
-      <div><b>60</b><span>FPS 目标（自适应）</span></div>
-    </div>
+    <div class="kicker">POKO · WONDER PACK ODYSSEY · 技术与设计说明</div>
+    <h1>波可：<em>万象包奇遇</em></h1>
+    <p class="muted">浏览器 3D 开放世界动作冒险。操控原创机器人学徒「波可」在晴空岛收集 12 件万象包发明，靠连招和风格评价对抗锈齿鼠军团。所有模型、贴图、音效都是程序化生成，不依赖外部素材。</p>
+    <span class="pill">Three.js 0.160.1 / WebGL2</span><span class="pill">约 2.5km² 开放区域</span><span class="pill">12 件发明 + Boss</span><span class="pill">4 档画质 + 自适应</span><span class="pill">低配档 ≤ 30 draw call</span>
+    <div class="bar"><a href="./index.html">▶ 开始游玩</a><a class="alt" href="./index.html?bench=1&q=low">手机性能自测（?bench=1）</a></div>
   </header>
 
-  <h2>一、需求对标</h2>
+  <h2>一、需求对照</h2>
   <table>
-    <tr><th>用户要求</th><th>实现</th><th>状态 / 边界</th></tr>
-    <tr><td>关于哆啦B梦的游戏，收集百宝袋里的道具</td><td>12 件百宝袋道具（竹蜻蜓、任意门、铜锣烧、空气炮、缩小灯、石头帽、记忆面包、时光机、翻译魔芋、寻人手杖、竹马、复活液），每件都解锁能力或提供被动，集齐后开启四次元之门结算。</td><td class="ok">已实现</td></tr>
-    <tr><td>角色按哆啦A梦形象重新创作，尽可能贴合原形象</td><td>程序化建模的蓝色圆头机器猫「哆啦B梦」：白脸、红鼻、三对胡须、大眼与眨眼、红项圈 + 金铃铛、白肚皮 + 半圆百宝袋、白圆手、白脚、红尾巴、竹蜻蜓；卡通渐变着色 + 反向壳描边 + 边缘光；约 15 套程序化动作（跑、跳、悬停、四段连招、升龙、下砸、闪避翻滚、射击、受击、胜利等）。</td><td class="ok">已实现（原创重绘，未使用原作贴图/模型）</td></tr>
-    <tr><td>画质对标《鸣潮》</td><td>风格化卡通渲染管线：4 阶卡通明暗、轮廓描边、边缘光、HDR 泛光、ACES 色调映射、青蓝暗部 / 暖色高光调色、暗角、慢动作与受击滤镜、程序化天空 + 云层、卡通水面（菲涅尔 / 高光 / 波峰）、实例化植被与花草。</td><td class="warn">浏览器 + 程序化资产的上限内尽量靠近；与商业 UE 级资产（写实 PBR、面部捕捉、光照烘焙）仍有量级差距</td></tr>
-    <tr><td>地图规模参考《原神》</td><td>1600×1600m 连续地形（约 2.5km²），6 大区域：空地、野比町（住宅 / 学校 / 公园）、后山（神社 / 大树）、未来都市（霓虹高塔 / Boss 广场）、云上高原、星之海岸；解析高度场 + 100m 分块流式加载、6 个任意门传送点、世界地图。</td><td class="warn">单区域密度与内容量远小于《原神》，但具备连续开放世界、分区地标、流式加载与传送骨架</td></tr>
-    <tr><td>手感参考《鬼泣5》</td><td>输入缓冲 + 连段取消窗口；地面 4 段连招、升龙浮空、空中三连、下砸、冲刺拳；闪避无敌帧与完美闪避子弹时间；命中停顿、震屏、斩击弧光、伤害数字；D→SSS 风格评级（同招重复衰减、受击掉级）；软锁定与自动跟随镜头。</td><td class="ok">核心手感闭环已实现（无锁定目标切换、武器切换等进阶系统）</td></tr>
-    <tr><td>低端安卓稳定 60 帧</td><td>4 档画质：流畅档 0.62× 渲染分辨率、无后处理、无阴影、200m 视距、10 段地形、植被 0.55 密度；运行期帧率监测：低于 50 自动降分辨率（最低 0.6×）、仍不足则收缩视距；高配开启 4×MSAA、2048 阴影、泛光。</td><td class="warn">已做低配档 + 自适应；浏览器实测低配 130 draw call / 4.4 万三角形 / 60FPS，真机（Android）仍需在目标机型复测</td></tr>
-    <tr><td>自行测试并修复 Bug，输出可在线玩的网站</td><td>内置 <code>window.__dora</code> 调试接口完成自动化回归：启动、移动、跳跃、悬停、连招、浮空、技能、完美闪避、Boss、12 件道具全收集、任意门、地图、暂停、死亡复活、结局、存档、画质切换、移动端触控。</td><td class="ok">已实现并部署 GitHub Pages</td></tr>
+    <tr><th>要求</th><th>实现</th><th>状态 / 边界</th></tr>
+    <tr><td>收集道具的游戏</td><td>12 件「万象包发明」，每件都会解锁能力或给被动加成；集齐后开启万象之门进入结算。</td><td class="ok">已实现</td></tr>
+    <tr><td>主角形象</td><td>没有复刻任何现有角色，主角是原创的机器人学徒「波可」：珊瑚橙圆头、深蓝面罩配 LED 眼睛和嘴、两根天线带灯球、腮红、斜挎带、侧挎万象包、背后风翼背包、青绿靴子和护腕。卡通渐变着色，加描边和边缘光，约 15 套程序化动作。</td><td class="warn">出于版权考虑，用原创角色代替「贴合某现有角色」的要求，保留「圆润机器人伙伴 + 掏出神奇道具」的体验</td></tr>
+    <tr><td>画质对标《鸣潮》</td><td>风格化卡通渲染：4 阶明暗、描边、边缘光；高档位开 HDR 泛光、ACES 色调映射、调色、暗角和慢动作滤镜；程序化天空和云层、卡通水面、实例化植被。</td><td class="warn">只做到浏览器加程序化资产能达到的上限，跟商业 UE 级资产仍有量级差距</td></tr>
+    <tr><td>地图规模参考《原神》</td><td>1600×1600m 连续地形，6 大区域；地形 100m 分块流式加载，6 个星门可传送，带世界地图。</td><td class="warn">有连续开放世界的骨架，单区域的内容密度远低于《原神》</td></tr>
+    <tr><td>手感参考《鬼泣5》</td><td>输入缓冲和连段取消窗口；地面 4 段、挑空、空中三连、下砸、冲刺拳；闪避无敌帧、完美闪避子弹时间；命中停顿、震屏；D→SSS 风格评级。</td><td class="ok">核心手感闭环已实现</td></tr>
+    <tr><td>低端安卓稳定 60 帧</td><td>专门做了「流畅」档（见第五节），桌面 Chrome 模拟 Android 手机并做 CPU 节流实测：4×、6× 节流下 5 个场景全部达到 60 帧上限；游戏内置 <code>?bench=1</code> 真机自测。</td><td class="warn">模拟测试已达标；手头没有安卓真机和 ADB，无法在实体低端机上测帧率和发热，需要用户用 <code>?bench=1</code> 在目标机上确认</td></tr>
+    <tr><td>自测修复 Bug，在线可玩</td><td>自动化回归覆盖全流程（见第七节），已部署到 GitHub Pages。</td><td class="ok">已实现</td></tr>
   </table>
 
   <h2>二、玩法循环</h2>
   <div class="grid">
     <section class="card"><h3>探索 → 收集 → 成长</h3><ul>
-      <li>从空地出发，寻找 12 个带光柱的基座，按 E 收入百宝袋。</li>
-      <li>道具立即改变玩法：竹蜻蜓（二段跳 + 悬停 + 空中连击）、任意门（地图传送）、空气炮、缩小灯、时光机（子弹时间）、石头帽（隐身）、铜锣烧（回复）、记忆面包（+30 生命 / +15% 攻击）、翻译魔芋（点亮地图）、寻人手杖（指向最近道具）、竹马（+25% 移速）、复活液（自动复活）。</li>
-      <li>6 个任意门靠近即可激活，获得任意门后按 M 传送。</li>
-      <li>集齐 12 件 → 回空地启动四次元之门 → 结算（用时、最高风格、最高连击、击败数、命中数、完美闪避）。</li>
+      <li>从风车广场出发，找到 12 个带光柱的基座，按 E 收进万象包。</li>
+      <li>发明会马上改变玩法：风翼背包（二段跳 + 悬停 + 空中连击）、星门钥匙（地图传送）、气浪手套、缩缩棱镜、慢时沙漏（子弹时间）、雾影斗篷（隐身）、云朵糕（回复）、智慧莓（生命 +30、攻击 +15%）、回声海螺（点亮地图）、寻宝罗盘（指向最近的发明）、疾风滑板（移速 +25%）、凤尾羽（倒地自动复活）。</li>
+      <li>6 座星门靠近按 E 激活，拿到星门钥匙后按 M 传送（传送时补满云朵糕）。</li>
+      <li>集齐后回广场启动万象之门，进入结算。</li>
     </ul></section>
     <section class="card"><h3>战斗</h3><ul>
-      <li>地面：J×4（直拳 → 摆拳 → 回旋踢 → 升龙）；K 升龙；闪避中 J 接冲刺拳。</li>
-      <li>空中：J×3 空连；K 下砸 AOE。</li>
-      <li>技能：Q 空气炮（消耗 15 能量，命中爆炸并击飞）、C 缩小灯（前方扇形缩小 8 秒，受伤 ×1.5）、R 时光机（敌人 0.3 倍速 4.2 秒）、V 石头帽（6 秒脱战）、G 铜锣烧。</li>
-      <li>Shift 闪避 0.04–0.26s 无敌帧，成功闪过攻击触发 1.3 秒子弹时间 + 风格加分。</li>
-      <li>Boss 机械鼠王：三阶段（血量 67% / 34% 切换），冲撞、旋转、砸地、弹幕、召唤小兵，场地范围约束。</li>
+      <li>地面：J×4（直拳 → 摆拳 → 回旋踢 → 挑空）；K 挑空；闪避中按 J 接冲刺拳。</li>
+      <li>空中：J×3 空中连击；K 下砸，范围伤害。</li>
+      <li>技能：Q 气浪弹、C 缩小（被缩小的敌人受伤 ×1.5）、R 减速（4 秒）、V 隐身（6 秒）、G 回复。</li>
+      <li>Shift 闪避，0.04–0.26 秒无敌；闪过攻击会触发 1.3 秒子弹时间。</li>
+      <li>Boss 锈齿鼠王分三阶段：冲撞、旋转、砸地、弹幕、召唤小兵。</li>
     </ul></section>
   </div>
 
-  <h2>三、角色：哆啦B梦的还原要点</h2>
+  <h2>三、技术架构</h2>
+  <table>
+    <tr><th>模块</th><th>职责</th></tr>
+    <tr><td><code>game/main.js</code></td><td>状态机、主循环（60 帧上限）、自适应画质（区分 CPU / GPU 瓶颈，持续掉帧时自动降档）、存档、互动、着色器预热、<code>?bench=1</code> 真机测试</td></tr>
+    <tr><td><code>game/hero.js</code></td><td>原创主角「波可」的建模、按部件做顶点色合批、程序化动画</td></tr>
+    <tr><td><code>game/toon.js</code></td><td>卡通材质、描边，<code>mergeVC</code> 顶点色合批（支持按空间分格），<code>bakeInstanced</code> 实例烘焙，<code>freezeStatic</code> 冻结静态子树</td></tr>
+    <tr><td><code>game/terrain.js</code></td><td>解析高度场、分块流式地形、高 / 低两种水体着色器</td></tr>
+    <tr><td><code>game/world.js</code></td><td>6 区地标（地标按 160m 分格合批）、星门、NPC 米洛爷爷、植被（低配下每格烘焙成 1 个网格）</td></tr>
+    <tr><td><code>game/enemies.js</code></td><td>锈齿鼠 4 种模型（模板缓存后 clone，共用材质，受击时切换闪白材质）、AI、营地、Boss</td></tr>
+    <tr><td><code>game/player.js</code> / <code>items.js</code> / <code>fx.js</code> / <code>hud.js</code> / <code>audio.js</code></td><td>角色控制、连招、发明基座、粒子、HUD（只在数值变化时写 DOM）、WebAudio 合成音效（限制同时发声数）</td></tr>
+  </table>
+
+  <h2>四、低端机优化过程（按收益排序）</h2>
+  <table>
+    <tr><th>问题（剖析发现）</th><th>处理</th><th>效果</th></tr>
+    <tr><td>场景根节点 <code>matrixAutoUpdate</code> 为 true，每帧强制整树重算矩阵，静态冻结全部失效</td><td>关掉场景根的自动更新，静态子树改为 <code>freezeStatic</code></td><td>每帧参与矩阵更新的对象从约 1050 个降到约 150 个</td></tr>
+    <tr><td>透明双面材质让 three.js 每帧切换 side 并标记 <code>needsUpdate</code>，引发着色器程序重新查找</td><td>统一设 <code>forceSinglePass</code></td><td>每帧约 960 次 program key 计算降到 0</td></tr>
+    <tr><td>draw call 过多（低配原先 125 个）</td><td>角色、敌人、地标、发明图标做顶点色合批；植被烘焙；描边合成一个批次；低配天空改为纯背景</td><td>低配降到 18–30 个 draw call</td></tr>
+    <tr><td>植被面数</td><td>低配下树冠细分改为 0，树干、树冠不封底</td><td>可见三角形从 3.4 万降到 1.8 万</td></tr>
+    <tr><td>高频 DOM 写入（伤害数字、HUD 条）</td><td>只在值变化时写入；伤害数字用 transform 定位，低配下 30Hz 刷新、只显示重击</td><td>样式重算明显减少</td></tr>
+    <tr><td>刷怪时现场建模、每个敌人单独材质</td><td>敌人模板缓存 + clone，共享材质</td><td>战斗中的长帧（p99）下降</td></tr>
+    <tr><td>首次战斗时才编译特效着色器</td><td>开局前用 <code>renderer.compile</code> 预热</td><td>消除首战卡顿</td></tr>
+    <tr><td>高刷新率手机空跑到 90/120 帧导致发热</td><td>流畅、均衡两档锁 60 帧</td><td>减少发热和耗电</td></tr>
+  </table>
+
+  <h2>五、「流畅」档参数（手机默认）</h2>
+  <div class="grid">
+    <section class="card"><ul>
+      <li>渲染分辨率 0.6×（自适应下限 0.38×），关闭 MSAA、后处理和阴影</li>
+      <li>视距 160m，地形半径 190m，地形 8 段</li>
+      <li>植被密度 0.42，不渲染草，每格烘焙成 1 个网格</li>
+      <li>粒子上限 120，天空用渐变背景，不渲染云</li>
+    </ul></section>
+    <section class="card"><ul>
+      <li>主角肢体不画描边，眼睛和嘴并入头部批次</li>
+      <li>敌人四肢并入躯干，每只最多 2 个 draw call</li>
+      <li>低配水面去掉噪声采样；光柱只显示 420m 以内的</li>
+      <li>HUD 去掉毛玻璃、暗角和速度线；音效最多 8 个声部</li>
+    </ul></section>
+  </div>
+
+  <h2>六、低端机测试记录（2026-12-23）</h2>
   <section class="card">
+    <p class="muted">测试环境：桌面 Chrome 158 无头模式，通过 CDP 模拟 Android 手机（390×844 视口、触屏、Android 11 UA），用 <code>Emulation.setCPUThrottlingRate</code> 把 CPU 降速 4× / 6× / 8×，大致对应入门到低端安卓机的 JS 性能。测试用游戏内置的 <code>?bench=1</code>，每个场景跑 5 秒，统计游戏实际更新的帧数。GPU 仍是桌面显卡，只有 CPU 被节流。</p>
+    <table>
+      <tr><th>场景（流畅档）</th><th class="n">4× FPS</th><th class="n">4× P95</th><th class="n">6× FPS</th><th class="n">6× P95</th><th class="n">8× FPS</th></tr>
+      <tr><td>风车广场待机</td><td class="n">60.1</td><td class="n">18.3ms</td><td class="n">59.9</td><td class="n">20.1ms</td><td class="n">57.3</td></tr>
+      <tr><td>暖阳镇奔跑</td><td class="n">60.1</td><td class="n">18.6ms</td><td class="n">59.8</td><td class="n">20.8ms</td><td class="n">55.5</td></tr>
+      <tr><td>松风山连招战斗</td><td class="n">59.8</td><td class="n">18.9ms</td><td class="n">58.3</td><td class="n">22.1ms</td><td class="n">42.6</td></tr>
+      <tr><td>霓光城 Boss 战</td><td class="n">60.0</td><td class="n">19.0ms</td><td class="n">59.0</td><td class="n">21.4ms</td><td class="n">49.4</td></tr>
+      <tr><td>云上高原悬停</td><td class="n">60.0</td><td class="n">18.8ms</td><td class="n">59.7</td><td class="n">20.5ms</td><td class="n">55.8</td></tr>
+      <tr><td><b>结论</b></td><td colspan="2" class="ok">稳定 60（最低 59.8）</td><td colspan="2" class="ok">达标（最低 58.3）</td><td class="bad">未达标</td></tr>
+    </table>
+    <h3>优化前后对比（6× 节流，同一流程）</h3>
+    <table>
+      <tr><th>阶段</th><th class="n">战斗 FPS</th><th class="n">draw call</th><th class="n">三角形</th></tr>
+      <tr><td>优化前（上一版低配）</td><td class="n">28.6</td><td class="n">125</td><td class="n">3.9 万</td></tr>
+      <tr><td>合批 + 冻结矩阵</td><td class="n">38.4</td><td class="n">59</td><td class="n">2.6 万</td></tr>
+      <tr><td>forceSinglePass + 植被烘焙</td><td class="n">65.6（不锁帧）</td><td class="n">31</td><td class="n">1.6–3.7 万</td></tr>
+      <tr><td>最终（锁 60 帧，含 HUD / 敌人模板 / 预热）</td><td class="n">58.3–59.8</td><td class="n">18–30</td><td class="n">1.5–2.4 万</td></tr>
+    </table>
+    <h3>边界说明</h3>
     <ul>
-      <li><b>轮廓</b>：无耳圆头（略扁）、球形身体、短四肢、圆手圆脚、红球尾。</li>
-      <li><b>五官</b>：大面积白脸、两只竖长白眼 + 黑瞳 + 高光、红鼻与高光、每侧三根胡须、微笑弧线 / 张嘴表情、战斗时浮现的斜眉。</li>
-      <li><b>标志物</b>：红色项圈 + 金色铃铛（带铃缝与高光）、白肚皮上的半圆百宝袋、头顶黄色竹蜻蜓（悬停 / 空中旋转）。</li>
-      <li><b>材质</b>：MeshToonMaterial 4 阶明暗 + 自定义边缘光 + 反向壳描边；受击时整体泛红反馈。</li>
-      <li><b>动画</b>：完全程序化（无骨骼资源）：待机呼吸、奔跑摆臂摆腿与身体前倾、空中姿态、竹蜻蜓悬停前倾、四段连招、升龙、空连、下砸、闪避翻滚、射击后坐、缩小灯、受击、胜利、眨眼。</li>
+      <li class="warn">没有在实体低端安卓机上实测。本机没有安卓设备和 ADB，上表是桌面 CPU 节流模拟的结果，不能完全代表真机的 GPU 填充率、驱动和发热降频。</li>
+      <li>在软件 GPU（SwiftShader）下做了极限压测，约 40 FPS，计时也不稳定，只作参考下限，不算真机结论。</li>
+      <li>真机确认方法：用手机 Chrome 打开 <code>?bench=1&amp;q=low</code>，等约 40 秒出结论（最低 ≥57 FPS 判为达标），可一键复制结果。如果持续掉帧，游戏会先降分辨率和视距，再自动降一档画质。</li>
+      <li>发热：低配档锁 60 帧、单帧主线程负载 4× 节流下约 8ms，在 16.7ms 的帧预算里留了余量；真实温度需要在真机上长时间运行观察。</li>
     </ul>
   </section>
 
-  <h2>四、技术架构</h2>
-  <table>
-    <tr><th>模块</th><th>职责</th></tr>
-    <tr><td><code>game/main.js</code></td><td>启动、状态机（标题 / 游玩 / 暂停 / 地图 / 死亡 / 结局）、主循环、画质与动态分辨率、存档、互动与任务、调试接口。</td></tr>
-    <tr><td><code>game/terrain.js</code></td><td>解析高度场（fbm + 高斯山体 + 区域压平 + 海洋），100m 分块流式地形（LOD 段数 10–14），卡通水体着色器。</td></tr>
-    <tr><td><code>game/world.js</code></td><td>6 大区域地标（住宅、学校、公园、神社、鸟居、高塔、云门、灯塔、栈桥、棕榈）、任意门、NPC、碰撞体；InstancedMesh 植被（200m 树石单元 + 100m 草单元）与静态几何合批。</td></tr>
-    <tr><td><code>game/dora.js</code></td><td>哆啦B梦模型（约 60 个部件）与程序化动画混合。</td></tr>
-    <tr><td><code>game/player.js</code></td><td>角色控制、镜头、连招状态机、取消窗口、闪避无敌帧、技能、风格评级、投射物。</td></tr>
-    <tr><td><code>game/enemies.js</code></td><td>机械鼠 4 种模型与 AI（追击 / 前摇 / 攻击 / 受击 / 浮空 / 倒地）、营地刷新、Boss 三阶段、投射物。</td></tr>
-    <tr><td><code>game/items.js</code></td><td>12 个道具基座、旋转 3D 图标、光柱与锁定态。</td></tr>
-    <tr><td><code>game/sky.js</code> / <code>game/postfx.js</code></td><td>天空穹顶着色器、云层、太阳与阴影；HDR 泛光 → ACES → 调色的后处理管线。</td></tr>
-    <tr><td><code>game/fx.js</code> / <code>game/audio.js</code></td><td>粒子池 / 冲击波 / 斩击弧光；WebAudio 合成音效与原创 BGM。</td></tr>
-    <tr><td><code>game/hud.js</code> / <code>index.html</code></td><td>HUD、小地图（由高度场预渲染的地图贴图）、大地图、道具卡、伤害数字、触屏控件、暂停与设置。</td></tr>
-    <tr><td><code>game/input.js</code></td><td>键鼠（指针锁定 + 拖拽）、触屏摇杆 / 按钮、手柄。</td></tr>
-  </table>
-
-  <h2>五、性能设计</h2>
-  <div class="grid">
-    <section class="card"><h3>渲染开销控制</h3><ul>
-      <li>静态建筑合并：约 450 个网格 → 45 个材质批次。</li>
-      <li>植被按 200m 单元实例化并做距离剔除；草与花独立 100m 单元，仅 140m 内显示。</li>
-      <li>敌人 85m 外隐藏；道具基座 150m 外隐藏（保留光柱）；云团合并为 1 个 InstancedMesh。</li>
-      <li>后处理仅在均衡及以上开启；流畅档直接渲染到屏幕并启用内置 ACES。</li>
-    </ul></section>
-    <section class="card"><h3>自适应</h3><ul>
-      <li>每 1.2 秒评估平均帧率：&lt;50 降分辨率 8%（最低 0.6×），仍 &lt;46 收缩视距 8%（最低 0.7×），&gt;58.5 回升。</li>
-      <li>移动端默认低档（8 核 + 8GB 才给均衡）。</li>
-      <li>实测（桌面浏览器 1280×800）：高画质 351 draw call / 13.2 万三角形，80–145 FPS；低配档（手机视口）130 draw call / 4.4 万三角形 / 60 FPS。</li>
-    </ul></section>
-  </div>
-
-  <h2>六、自动化验收记录</h2>
+  <h2>七、自动化回归</h2>
   <section class="card"><ul>
-    <li class="ok">启动：无运行时错误；标题界面可进入游戏。</li>
-    <li class="ok">移动：按住 W 1.2 秒位移 9.7m；跳跃离地后落地。</li>
-    <li class="ok">收集：靠近基座出现「收集「竹蜻蜓」」提示，按 E 后解锁、弹出道具卡、进度 1/12。</li>
-    <li class="ok">战斗：连按 J 命中 8 次、连击 8、风格 985（B 级）、击杀 1；升龙使 2 名敌人进入浮空；空连命中 3 次。</li>
-    <li class="ok">技能：空气炮消耗能量并进入冷却；缩小灯、时光机、石头帽冷却与状态生效；铜锣烧回复。</li>
-    <li class="ok">完美闪避：闪避无敌帧内受伤被免疫，触发 1.3 秒子弹时间与 +500 风格。</li>
-    <li class="ok">Boss：进入广场触发机械鼠王，血条显示；击败后时光机基座解锁并可收集。</li>
-    <li class="ok">全流程：12/12 道具逐一收集成功，任意门全部激活，四次元之门提示「启动四次元之门」，进入结算。</li>
-    <li class="ok">地图 / 暂停 / 死亡复活 / 存档续玩 / 画质切换重载 / 重置存档 / 移动端触控攻击 均通过。</li>
+    <li class="ok">启动无报错；桌面和手机视口都能进入游戏，手机首次访问自动选「流畅」档并启用低配 UI。</li>
+    <li class="ok">移动、跳跃、风翼悬停、4 段连招、挑空、空中连击、气浪 / 缩小 / 减速 / 隐身 / 回复、完美闪避无敌帧。</li>
+    <li class="ok">Boss 触发和击败后，慢时沙漏解锁；12 件发明逐一收集成功；6 座星门激活；地图传送；万象之门结算。</li>
+    <li class="ok">凤尾羽自动复活 → 再次倒下 → 死亡界面 → 星门复活（复活能力重新充能）；暂停、画质切换重载、重置存档。</li>
+    <li class="ok">手机端攻击按钮、地图 / 暂停按钮；已部署到 GitHub Pages 并在线验证。</li>
   </ul></section>
-
-  <h2>七、已知边界与后续路线</h2>
-  <section class="card"><ol>
-    <li>低端安卓 60 帧：目前以低配档 + 动态分辨率 + 视距收缩保障，需要在目标真机（如 4GB 内存 Android + Chrome/WebView）上实测并微调阈值。</li>
-    <li>画面：程序化几何 + 卡通着色，没有写实 PBR 材质、骨骼蒙皮动画与过场演出；若要进一步靠近《鸣潮》需引入 glTF 资产、骨骼动画与更复杂的后处理。</li>
-    <li>世界：单城区域密度可继续填充支线、NPC 对话与解谜；地形与植被已按分块流式组织，可横向扩展。</li>
-    <li>战斗：可加入锁定切换、更多武器（道具）派生、敌人破防与处决演出。</li>
-  </ol></section>
 </main>
 </body>
 </html>

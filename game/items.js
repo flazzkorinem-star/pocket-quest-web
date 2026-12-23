@@ -1,6 +1,9 @@
-// 百宝袋道具：基座、旋转 3D 图标、光柱与拾取逻辑
+// 万象包发明：基座、旋转 3D 图标、光柱与拾取逻辑
 import * as THREE from 'three';
-import { toon, basic, geo, addOutline } from './toon.js';
+import { toon, basic, geo, addOutline, mergeVC, vcToon, freezeStatic } from './toon.js';
+
+const ICON_MAT = vcToon({ color: 0xfff2c0, power: 2.0, strength: 0.45 });
+const ICON_UNLIT = new THREE.MeshBasicMaterial({ vertexColors: true });
 import { heightAt } from './terrain.js';
 import { GADGETS } from './config.js';
 import { TAU, clamp, damp } from './utils.js';
@@ -9,79 +12,85 @@ function buildIcon(id) {
   const g = new THREE.Group();
   const add = (mesh, x = 0, y = 0, z = 0) => { mesh.position.set(x, y, z); g.add(mesh); return mesh; };
   switch (id) {
-    case 'takecopter': {
-      add(new THREE.Mesh(geo.cyl(0.04, 0.05, 0.5, 8), toon('#ffcf45')), 0, -0.2, 0);
-      const b1 = add(new THREE.Mesh(geo.box(0.95, 0.03, 0.14), toon('#ffd84d', { emissive: '#ffb300', ei: 0.4 })), 0, 0.08, 0);
-      const b2 = add(new THREE.Mesh(geo.box(0.14, 0.03, 0.95), toon('#ffd84d', { emissive: '#ffb300', ei: 0.4 })), 0, 0.08, 0);
-      g.userData.spin = [b1, b2];
+    case 'glider': { // 风翼背包：小背包 + 两片叶形翼
+      add(new THREE.Mesh(geo.box(0.36, 0.42, 0.2), toon('#1b8c86')), 0, 0, 0);
+      add(new THREE.Mesh(geo.sphere(0.06, 8, 6), toon('#ffe27a', { emissive: '#ffc83d', ei: 0.8 })), 0, 0.05, 0.11);
+      for (const s2 of [-1, 1]) {
+        const w = add(new THREE.Mesh(geo.sphere(1, 10, 8), toon('#a8f5d2', { emissive: '#4fe0b0', ei: 0.55 })), s2 * 0.42, 0.12, -0.05);
+        w.scale.set(0.42, 0.14, 0.05); w.rotation.z = s2 * 0.35;
+      }
       break;
     }
-    case 'anydoor': {
-      const frame = add(new THREE.Mesh(geo.box(0.86, 1.2, 0.14), toon('#ff7fbf', { emissive: '#ff3d9a', ei: 0.35 })), 0, 0, 0);
-      add(new THREE.Mesh(geo.box(0.66, 1.0, 0.16), toon('#c9f4ff', { emissive: '#5fe8ff', ei: 0.8 })), 0, 0, 0.01);
-      add(new THREE.Mesh(geo.sphere(0.05, 8, 6), toon('#ffd84d')), 0.24, -0.02, 0.12);
+    case 'warpkey': { // 星门钥匙：环形钥匙头 + 齿
+      const ring = add(new THREE.Mesh(geo.torus(0.24, 0.07, 8, 18), toon('#2fc4b2', { emissive: '#108a80', ei: 0.4 })), 0, 0.28, 0);
+      add(new THREE.Mesh(geo.ico(0.1, 0), toon('#ffe27a', { emissive: '#ffc83d', ei: 0.9 })), 0, 0.28, 0);
+      add(new THREE.Mesh(geo.box(0.08, 0.62, 0.08), toon('#ffc83d')), 0, -0.18, 0);
+      add(new THREE.Mesh(geo.box(0.2, 0.07, 0.08), toon('#ffc83d')), 0.1, -0.36, 0);
+      add(new THREE.Mesh(geo.box(0.14, 0.07, 0.08), toon('#ffc83d')), 0.07, -0.24, 0);
       break;
     }
-    case 'dorayaki': {
-      add(new THREE.Mesh(geo.cyl(0.42, 0.42, 0.16, 20), toon('#b8743a')), 0, 0.1, 0);
-      add(new THREE.Mesh(geo.cyl(0.4, 0.4, 0.07, 20), toon('#ffe9b0')), 0, 0.0, 0);
-      add(new THREE.Mesh(geo.cyl(0.42, 0.42, 0.16, 20), toon('#b8743a')), 0, -0.1, 0);
+    case 'puff': { // 蜜糖云朵糕：三团云朵 + 蜂蜜顶
+      for (const [x, y, r] of [[-0.18, -0.02, 0.24], [0.18, -0.02, 0.24], [0, 0.12, 0.28]]) add(new THREE.Mesh(geo.sphere(r, 12, 10), toon('#fff3e0')), x, y, 0);
+      add(new THREE.Mesh(geo.sphere(0.16, 10, 8), toon('#ffb84d', { emissive: '#ff9a1f', ei: 0.4 })), 0, 0.34, 0.05).scale.set(1, 0.45, 1);
       break;
     }
-    case 'aircannon': {
-      const body = add(new THREE.Mesh(geo.cyl(0.24, 0.16, 0.6, 14), toon('#f2f6fb')), 0, 0, 0); body.rotation.z = Math.PI / 2;
-      const mouth = add(new THREE.Mesh(geo.torus(0.24, 0.06, 8, 18), toon('#5fe8ff', { emissive: '#2ad0ff', ei: 1.0 })), 0.3, 0, 0); mouth.rotation.y = Math.PI / 2;
-      const grip = add(new THREE.Mesh(geo.box(0.16, 0.26, 0.16), toon('#3b4a6a')), -0.1, -0.26, 0);
+    case 'gust': { // 气浪手套：圆手套 + 发光环
+      add(new THREE.Mesh(geo.sphere(0.3, 12, 10), toon('#f2f6fb')), 0, 0, 0).scale.set(1, 0.9, 1.15);
+      const r = add(new THREE.Mesh(geo.torus(0.24, 0.06, 8, 18), toon('#5fe8ff', { emissive: '#2ad0ff', ei: 1.0 })), 0, 0, 0.3);
+      add(new THREE.Mesh(geo.cyl(0.18, 0.2, 0.2, 12), toon('#ff8452')), 0, 0, -0.3).rotation.x = Math.PI / 2;
       break;
     }
-    case 'shrinkray': {
-      const body = add(new THREE.Mesh(geo.cyl(0.14, 0.18, 0.5, 12), toon('#8fd8ff', { emissive: '#3aa8e0', ei: 0.4 })), 0, 0, 0); body.rotation.z = Math.PI / 2;
-      const lens = add(new THREE.Mesh(geo.cone(0.3, 0.4, 14), toon('#bff4ff', { emissive: '#5fe8ff', ei: 1.0 })), 0.45, 0, 0); lens.rotation.z = -Math.PI / 2;
-      add(new THREE.Mesh(geo.box(0.1, 0.22, 0.1), toon('#3b4a6a')), -0.12, -0.2, 0);
+    case 'prism': { // 缩缩棱镜：发光八面体 + 环
+      add(new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), toon('#bff4ff', { emissive: '#5fe8ff', ei: 0.9 })), 0, 0, 0).scale.set(0.8, 1.2, 0.8);
+      add(new THREE.Mesh(geo.torus(0.42, 0.03, 6, 20), toon('#ff9fc4', { emissive: '#ff4da6', ei: 0.6 })), 0, 0, 0).rotation.x = Math.PI / 2;
       break;
     }
-    case 'stonehat': {
-      add(new THREE.Mesh(geo.cone(0.42, 0.5, 8), toon('#a8a59c')), 0, 0.08, 0);
-      const brim = add(new THREE.Mesh(geo.cyl(0.56, 0.6, 0.08, 16), toon('#8e8b83')), 0, -0.2, 0);
+    case 'cloak': { // 雾影斗篷：兜帽锥 + 下摆
+      add(new THREE.Mesh(geo.cone(0.46, 0.8, 10), toon('#6b5bd6')), 0, 0, 0);
+      add(new THREE.Mesh(geo.sphere(0.2, 10, 8), toon('#2a2350')), 0, 0.12, 0.16).scale.set(1, 1, 0.5);
+      add(new THREE.Mesh(geo.ico(0.06, 0), toon('#b48cff', { emissive: '#8f6bff', ei: 1.0 })), 0, -0.1, 0.36);
       break;
     }
-    case 'memorybread': {
-      add(new THREE.Mesh(geo.box(0.7, 0.5, 0.14), toon('#fff0c8')), 0, 0, 0);
-      add(new THREE.Mesh(geo.box(0.76, 0.12, 0.18), toon('#c98a4a')), 0, 0.26, 0);
+    case 'berry': { // 智慧莓：紫色浆果 + 叶子
+      for (const [x, y, z] of [[0, 0, 0], [-0.2, -0.12, 0.05], [0.2, -0.12, 0.05]]) add(new THREE.Mesh(geo.sphere(0.2, 12, 10), toon('#8f5bff', { emissive: '#5a2ad0', ei: 0.4 })), x, y, z);
+      const leaf = add(new THREE.Mesh(geo.sphere(1, 8, 6), toon('#5cc466')), 0.05, 0.24, 0); leaf.scale.set(0.2, 0.05, 0.1); leaf.rotation.z = 0.4;
       break;
     }
-    case 'timemachine': {
-      const ring = add(new THREE.Mesh(geo.torus(0.48, 0.1, 10, 24), toon('#b48cff', { emissive: '#7b4dff', ei: 1.0 })), 0, 0, 0);
-      add(new THREE.Mesh(geo.sphere(0.24, 14, 10), toon('#5fe8ff', { emissive: '#2ad0ff', ei: 1.2 })), 0, 0, 0);
-      add(new THREE.Mesh(geo.torus(0.66, 0.04, 8, 24), toon('#ffd84d', { emissive: '#c98a12', ei: 0.6 })), 0, 0, 0);
+    case 'hourglass': { // 慢时沙漏：双锥 + 框架
+      add(new THREE.Mesh(geo.cone(0.26, 0.36, 12), toon('#bff4ff', { emissive: '#5fe8ff', ei: 0.6 })), 0, 0.2, 0).rotation.x = Math.PI;
+      add(new THREE.Mesh(geo.cone(0.26, 0.36, 12), toon('#ffd84d', { emissive: '#ffb300', ei: 0.7 })), 0, -0.2, 0);
+      for (const y of [0.42, -0.42]) add(new THREE.Mesh(geo.cyl(0.34, 0.34, 0.07, 14), toon('#b48cff', { emissive: '#7b4dff', ei: 0.6 })), 0, y, 0);
+      for (const a of [0, 2.1, 4.2]) add(new THREE.Mesh(geo.cyl(0.03, 0.03, 0.84, 6), toon('#8a6a4a')), Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3);
       break;
     }
-    case 'jelly': {
-      const j = add(new THREE.Mesh(geo.sphere(0.38, 14, 10), toon('#7effb2', { emissive: '#2ad07a', ei: 0.7, transparent: true, opacity: 0.85 })), 0, 0, 0); j.scale.set(1, 0.85, 1);
-      add(new THREE.Mesh(geo.cyl(0.3, 0.36, 0.14, 14), toon('#ffe08a')), 0, 0.3, 0);
+    case 'shell': { // 回声海螺：螺旋锥
+      add(new THREE.Mesh(geo.cone(0.3, 0.7, 12), toon('#ffd0e0')), 0, 0, 0).rotation.z = -1.2;
+      add(new THREE.Mesh(geo.torus(0.22, 0.07, 8, 16), toon('#ff9fc4')), -0.22, -0.08, 0).rotation.y = Math.PI / 2;
+      add(new THREE.Mesh(geo.sphere(0.12, 8, 6), toon('#fff4ec')), -0.3, -0.08, 0);
       break;
     }
-    case 'searchstick': {
-      const st = add(new THREE.Mesh(geo.cyl(0.045, 0.05, 0.9, 8), toon('#ffd84d')), 0, -0.1, 0);
-      add(new THREE.Mesh(geo.torus(0.22, 0.055, 8, 18), toon('#ff8fc7', { emissive: '#ff4da6', ei: 0.6 })), 0, 0.38, 0);
+    case 'compass': { // 寻宝罗盘：圆盘 + 指针
+      add(new THREE.Mesh(geo.cyl(0.4, 0.4, 0.1, 20), toon('#ffc83d')), 0, 0, 0).rotation.x = Math.PI / 2;
+      add(new THREE.Mesh(geo.cyl(0.32, 0.32, 0.11, 20), toon('#fff4e0')), 0, 0, 0.01).rotation.x = Math.PI / 2;
+      add(new THREE.Mesh(geo.cone(0.07, 0.5, 4), toon('#ff5f73', { emissive: '#ff2a4a', ei: 0.6 })), 0, 0.08, 0.08);
       break;
     }
-    case 'hobbyhorse': {
-      const st = add(new THREE.Mesh(geo.cyl(0.05, 0.05, 0.9, 8), toon('#c98a4a')), 0, -0.12, 0);
-      add(new THREE.Mesh(geo.box(0.26, 0.26, 0.5), toon('#fff1d6')), 0, 0.38, 0.08);
-      add(new THREE.Mesh(geo.cone(0.09, 0.2, 6), toon('#ff8fc7')), 0, 0.56, -0.1);
+    case 'board': { // 疾风滑板
+      add(new THREE.Mesh(geo.box(0.9, 0.07, 0.3), toon('#2fc4b2')), 0, 0, 0);
+      add(new THREE.Mesh(geo.box(0.6, 0.075, 0.12), toon('#ffe27a', { emissive: '#ffc83d', ei: 0.5 })), 0, 0.01, 0);
+      for (const x of [-0.3, 0.3]) for (const z of [-0.12, 0.12]) add(new THREE.Mesh(geo.sphere(0.06, 8, 6), toon('#2a2350')), x, -0.07, z);
       break;
     }
-    case 'revive': {
-      const b = add(new THREE.Mesh(geo.cyl(0.24, 0.3, 0.6, 14), toon('#c9f4ff', { emissive: '#5fe8ff', ei: 0.5, transparent: true, opacity: 0.9 })), 0, -0.05, 0);
-      add(new THREE.Mesh(geo.cyl(0.12, 0.14, 0.2, 10), toon('#ffd84d')), 0, 0.35, 0);
-      add(new THREE.Mesh(geo.box(0.3, 0.1, 0.3), toon('#7effb2', { emissive: '#2ad07a', ei: 0.9 })), 0, 0.5, 0);
-      add(new THREE.Mesh(geo.box(0.1, 0.3, 0.3), toon('#7effb2', { emissive: '#2ad07a', ei: 0.9 })), 0, 0.5, 0);
+    case 'feather': { // 凤尾羽
+      const f = add(new THREE.Mesh(geo.sphere(1, 12, 8), toon('#ff8452', { emissive: '#ff5a1f', ei: 0.6 })), 0, 0.05, 0); f.scale.set(0.16, 0.48, 0.05); f.rotation.z = 0.3;
+      const f2 = add(new THREE.Mesh(geo.sphere(1, 10, 8), toon('#ffe27a', { emissive: '#ffc83d', ei: 0.8 })), 0.04, 0.12, 0.02); f2.scale.set(0.08, 0.3, 0.04); f2.rotation.z = 0.3;
+      add(new THREE.Mesh(geo.cyl(0.02, 0.02, 0.4, 5), toon('#c98a4a')), -0.08, -0.36, 0).rotation.z = 0.3;
       break;
     }
     default: add(new THREE.Mesh(geo.ico(0.4, 1), toon('#ffd84d')), 0, 0, 0);
   }
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+  mergeVC(g, { toonMat: ICON_MAT, unlitMat: ICON_UNLIT, unlitThreshold: 1.1 });
   return g;
 }
 
@@ -104,7 +113,7 @@ export class Gadgets {
   constructor(scene, world, fx, audio) {
     this.scene = scene; this.world = world; this.fx = fx; this.audio = audio;
     this.items = [];
-    this.group = new THREE.Group(); scene.add(this.group);
+    this.group = new THREE.Group(); this.group.matrixAutoUpdate = false; scene.add(this.group);
     for (const def of GADGETS) {
       const y = heightAt(def.x, def.z);
       const g = new THREE.Group(); g.position.set(def.x, y, def.z);
@@ -112,7 +121,7 @@ export class Gadgets {
       const base = new THREE.Mesh(geo.cyl(1.15, 1.35, 0.36, 18), toon('#8e97a8')); base.position.y = 0.18; base.castShadow = true; base.receiveShadow = true;
       const top = new THREE.Mesh(geo.cyl(0.92, 1.05, 0.14, 18), toon('#d7dce6')); top.position.y = 0.43;
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.04, 32), basic('#ffe08a', { transparent: true, opacity: 0.9, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.52;
-      const baseGrp = new THREE.Group(); baseGrp.add(base, top, ring); g.add(baseGrp);
+      const baseGrp = new THREE.Group(); baseGrp.add(base, top, ring); g.add(baseGrp); mergeVC(baseGrp, { toonMat: ICON_MAT }); baseGrp.matrixAutoUpdate = false; baseGrp.updateMatrix();
       // 光柱
       const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.0, 18, 16, 1, true), beamMat());
       beam.position.y = 9; g.add(beam);
@@ -123,6 +132,8 @@ export class Gadgets {
       const halo = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.035, 6, 32), basic('#ffe08a', { transparent: true, opacity: 0.7 }));
       halo.rotation.x = Math.PI / 2; halo.position.y = 2.25; g.add(halo);
       this.group.add(g);
+      icon.userData.dynamic = true; halo.userData.dynamic = true; ring.userData.dynamic = true;
+      freezeStatic(g);
       this.world.exclude(def.x, def.z, 5);
       this.world.addCircle(def.x, def.z, 1.5);
       this.items.push({ def, x: def.x, z: def.z, y, group: g, baseGrp, icon, halo, ring, beam, collected: false, t: Math.random() * 6, locked: false, lockRing: null });
@@ -151,11 +162,14 @@ export class Gadgets {
   }
 
   update(dt, time, bossDefeated, px = 0, pz = 0) {
+    if (this.beamRange === undefined) this.beamRange = 900;
     for (const it of this.items) {
       if (it.collected) continue;
       it.t += dt;
       const nearD = Math.hypot(it.x - px, it.z - pz);
-      it.baseGrp.visible = nearD < 150; it.icon.visible = nearD < 120; it.halo.visible = nearD < 120;
+      it.baseGrp.visible = nearD < 150; it.icon.visible = nearD < 120; it.halo.visible = nearD < 80; it.ring.visible = nearD < 80;
+      // 光柱只在雾外（远处）提供方向指引，近处由图标承担；最多同时显示若干根
+      it.beam.visible = nearD < this.beamRange;
       it.icon.rotation.y = it.t * 1.4;
       it.icon.position.y = 2.25 + Math.sin(it.t * 2.2) * 0.16;
       it.halo.rotation.z = it.t * 0.8;
@@ -167,6 +181,7 @@ export class Gadgets {
         if (locked && !it.lockRing) {
           it.lockRing = new THREE.Mesh(new THREE.SphereGeometry(1.9, 18, 12), basic('#ff5fa8', { transparent: true, opacity: 0.22, additive: true }));
           it.lockRing.position.y = 2.1; it.group.add(it.lockRing);
+          it.lockRing.matrixAutoUpdate = false; it.lockRing.updateMatrix(); it.lockRing.updateMatrixWorld(true);
         }
         if (it.lockRing) it.lockRing.visible = locked;
         it.locked = locked;

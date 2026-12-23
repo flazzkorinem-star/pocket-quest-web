@@ -108,6 +108,8 @@ export class Input {
   // 每帧开头调用：把虚拟按键并入 pressed
   beginFrame() {
     for (const k in this.virtual.pressed) if (this.virtual.pressed[k]) { this.pressed.add('V:' + k); this.virtual.pressed[k] = false; }
+    this._gp = null;
+    if (navigator.getGamepads) { try { const pads = navigator.getGamepads(); for (const p of pads) if (p && p.connected) { this._gp = p; break; } } catch (e) { /* ignore */ } }
   }
   endFrame() {
     this.pressed.clear(); this.released.clear();
@@ -145,6 +147,7 @@ export class Input {
   }
 
   _gamepad() {
+    if (this._gp !== undefined) return this._gp;
     if (!navigator.getGamepads) return null;
     try {
       const pads = navigator.getGamepads();

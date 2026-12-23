@@ -4,3 +4,12 @@
 .windbuild/
 node_modules/
 deploy/
+
+# local benchmark artifacts
+.chrome-bench*/
+.bench.mjs
+.prof*.mjs
+.probe*.mjs
+.scen.mjs
+.metrics.mjs
+.devbench.mjs

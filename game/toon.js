@@ -138,7 +138,7 @@ export const geo = {
 
 
 // 静态几何合并：把大量同材质小网格合并成少量 draw call（跳过 InstancedMesh 与 noMerge 子树）
-export function mergeStatic(root) {
+export function mergeStatic(root, freeze = false) {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const buckets = new Map();
@@ -181,6 +181,138 @@ export function mergeStatic(root) {
     const m = new THREE.Mesh(g, b.mat);
     m.castShadow = b.cast; m.receiveShadow = b.recv; m.matrixAutoUpdate = false;
     root.add(m); count++;
+    if (freeze) { m.updateMatrixWorld(true); m.matrixWorldAutoUpdate = false; }
   }
   return count;
+}
+
+// 顶点色合批：把一个子树里的静态网格按「卡通 / 自发光 / 描边」三类合并成极少的 draw call。
+// opts.cellSize：按世界坐标分格合并（大场景用，保留视锥剔除）；opts.toonMat / unlitMat：复用材质；opts.freeze：冻结世界矩阵。
+export function mergeVC(root, opts = {}) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const data = new Map();
+  const toRemove = [];
+  const m4 = new THREE.Matrix4(), nm = new THREE.Matrix3();
+  const v = new THREE.Vector3(), wp = new THREE.Vector3();
+  const c = new THREE.Color();
+  const cell = opts.cellSize || 0;
+  const unlitTh = opts.unlitThreshold ?? 0.75;
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh) return;
+    if (o.userData.noMerge || !o.visible) return;
+    let p = o.parent;
+    while (p && p !== root) { if (p.userData.noMerge || !p.visible) return; p = p.parent; }
+    const mat = o.material;
+    if (!mat || Array.isArray(mat) || mat.transparent || mat.isShaderMaterial) return;
+    const g = o.geometry;
+    if (!g || !g.attributes.position) return;
+    let kind;
+    if (o.userData.isOutline) kind = 'ol';
+    else if (mat.side !== THREE.FrontSide) return;
+    else if (mat.isMeshBasicMaterial) kind = 'unlit';
+    else if (mat.emissive && mat.emissiveIntensity >= unlitTh && (mat.emissive.r + mat.emissive.g + mat.emissive.b) > 0.25) kind = 'unlit';
+    else kind = 'toon';
+    let key = kind; // 描边统一成一个批次（软/硬描边颜色差异可忽略）
+    if (cell) { o.getWorldPosition(wp); key = Math.floor(wp.x / cell) + ',' + Math.floor(wp.z / cell) + '|' + key; }
+    if (!data.has(key)) data.set(key, { kind, mat, pos: [], nor: [], col: [], cast: false, recv: false });
+    const b = data.get(key);
+    if (kind === 'toon') {
+      c.copy(mat.color);
+      if (mat.emissive && mat.emissiveIntensity > 0) { c.r += mat.emissive.r * mat.emissiveIntensity * 0.35; c.g += mat.emissive.g * mat.emissiveIntensity * 0.35; c.b += mat.emissive.b * mat.emissiveIntensity * 0.35; }
+    } else if (kind === 'unlit') {
+      c.copy(mat.color);
+      if (mat.emissive) { c.multiplyScalar(0.55); c.r += mat.emissive.r * mat.emissiveIntensity * 0.6; c.g += mat.emissive.g * mat.emissiveIntensity * 0.6; c.b += mat.emissive.b * mat.emissiveIntensity * 0.6; }
+    }
+    const src = g.index ? g.toNonIndexed() : g;
+    const pos = src.attributes.position, nor = src.attributes.normal;
+    m4.multiplyMatrices(inv, o.matrixWorld);
+    nm.getNormalMatrix(m4);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m4); b.pos.push(v.x, v.y, v.z);
+      if (kind !== 'ol') {
+        if (nor) { v.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize(); b.nor.push(v.x, v.y, v.z); } else b.nor.push(0, 1, 0);
+        b.col.push(c.r, c.g, c.b);
+      }
+    }
+    b.cast = b.cast || o.castShadow; b.recv = b.recv || o.receiveShadow;
+    toRemove.push(o);
+  });
+  for (const o of toRemove) if (o.parent) o.parent.remove(o);
+  const out = [];
+  for (const b of data.values()) {
+    if (!b.pos.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+    let material;
+    if (b.kind === 'ol') material = b.mat;
+    else {
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+      if (b.kind === 'toon') material = opts.toonMat || (opts.toonMat = vcToon(opts.rim));
+      else material = opts.unlitMat || (opts.unlitMat = new THREE.MeshBasicMaterial({ vertexColors: true }));
+    }
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, material);
+    m.castShadow = b.kind !== 'ol' && b.cast; m.receiveShadow = b.kind === 'toon' && b.recv;
+    m.matrixAutoUpdate = false;
+    if (b.kind === 'ol') m.userData.isOutline = true;
+    root.add(m);
+    if (opts.freeze) { m.updateMatrixWorld(true); m.matrixWorldAutoUpdate = false; }
+    out.push(m);
+  }
+  return out;
+}
+
+export function vcToon(rim) {
+  const m = new THREE.MeshToonMaterial({ color: '#ffffff', vertexColors: true, gradientMap: GRADIENT });
+  if (rim) addRim(m, rim.color ?? 0xbfe6ff, rim.power ?? 2.2, rim.strength ?? 0.4);
+  return m;
+}
+
+// 冻结静态子树：关闭 matrixAutoUpdate 并删除空组；userData.dynamic 的节点（及其子树）保持每帧更新
+export function freezeStatic(root) {
+  const prune = (o) => {
+    for (let i = o.children.length - 1; i >= 0; i--) {
+      const c = o.children[i];
+      prune(c);
+      if (!c.isMesh && !c.isLight && !c.isPoints && !c.isLine && !c.userData.dynamic && c.children.length === 0) o.remove(c);
+    }
+  };
+  prune(root);
+  const walk = (o) => {
+    if (o.userData.dynamic) return;
+    o.matrixAutoUpdate = false; o.updateMatrix();
+    for (const c of o.children) walk(c);
+  };
+  walk(root);
+  root.updateMatrixWorld(true);
+}
+
+
+// 把 InstancedMesh（带 instanceColor）烘焙成普通顶点色网格，用于低配下把一格植被压成 1 个 draw call
+export function bakeInstanced(list, material) {
+  const pos = [], nor = [], col = [];
+  const m4 = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3(), c = new THREE.Color();
+  for (const im of list) {
+    const g = im.geometry.index ? im.geometry.toNonIndexed() : im.geometry;
+    const P = g.attributes.position, N = g.attributes.normal;
+    for (let i = 0; i < im.count; i++) {
+      im.getMatrixAt(i, m4); nm.getNormalMatrix(m4);
+      if (im.instanceColor) im.getColorAt(i, c); else c.set(1, 1, 1);
+      for (let k = 0; k < P.count; k++) {
+        v.fromBufferAttribute(P, k).applyMatrix4(m4); pos.push(v.x, v.y, v.z);
+        v.fromBufferAttribute(N, k).applyMatrix3(nm).normalize(); nor.push(v.x, v.y, v.z);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+  }
+  const geo2 = new THREE.BufferGeometry();
+  geo2.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo2.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo2.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo2.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geo2, material);
+  mesh.matrixAutoUpdate = false;
+  return mesh;
 }

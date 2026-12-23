@@ -1,6 +1,6 @@
-// 玩家：哆啦B梦控制器、镜头、鬼泣式连招 / 闪避 / 技能 / 风格评价
+// 玩家：波可控制器、镜头、动作连招 / 闪避 / 技能 / 风格评价
 import * as THREE from 'three';
-import { Dora } from './dora.js';
+import { Hero } from './hero.js';
 import { heightAt } from './terrain.js';
 import { clamp, damp, dampAngle, wrapAngle, lerp, TAU } from './utils.js';
 import { PLAYER, STYLE_RANKS, BOSS } from './config.js';
@@ -21,8 +21,8 @@ export const ATTACKS = {
 export class Player {
   constructor(scene, camera, world, enemies, fx, audio, quality, save) {
     this.scene = scene; this.camera = camera; this.world = world; this.enemies = enemies; this.fx = fx; this.audio = audio;
-    this.dora = new Dora();
-    scene.add(this.dora.root);
+    this.hero = new Hero(!!(quality && quality.liteSky));
+    scene.add(this.hero.root);
     this.pos = new THREE.Vector3(0, 0, 0);
     this.yaw = 0;
     this.vy = 0; this.grounded = true; this.airJumps = 1; this.airTime = 0;
@@ -33,7 +33,7 @@ export class Player {
     this.hitstop = 0; this.invulnT = 0; this.hurtT = 0; this.combatT = 0;
     this.slowT = 0; this.stealthT = 0; this.shakeAmt = 0; this.shakeT = 0;
     this.maxHp = PLAYER.maxHp; this.hp = this.maxHp; this.energy = PLAYER.maxEnergy; this.maxEnergy = PLAYER.maxEnergy;
-    this.dorayaki = 0; this.reviveCharge = true;
+    this.snacks = 0; this.reviveCharge = true;
     this.dmgMul = 1; this.hasHobby = false;
     this.unlocked = {};
     this.cd = { shoot: 0, shrink: 0, slow: 0, stealth: 0 };
@@ -62,28 +62,28 @@ export class Player {
     this.yaw = 0;
     this.camYaw = Math.PI; // 相机在玩家 -z 侧，看向 +z
     this._applyUnlocked();
-    this.dora.root.position.copy(this.pos);
+    this.hero.root.position.copy(this.pos);
   }
 
   _applyUnlocked() {
     const u = this.unlocked;
-    this.dora.setCopter(!!u.takecopter);
+    this.hero.setCopter(!!u.takecopter);
     this.maxHp = PLAYER.maxHp + (u.memorybread ? 30 : 0);
     this.dmgMul = u.memorybread ? 1.15 : 1;
     this.hasHobby = !!u.hobbyhorse;
-    this.dorayaki = u.dorayaki ? 3 : 0;
+    this.snacks = u.snacks ? 3 : 0;
     if (this.hp > this.maxHp) this.hp = this.maxHp;
   }
 
   unlock(id) {
     this.unlocked[id] = true;
     this._applyUnlocked();
-    if (id === 'dorayaki') this.dorayaki = 3;
-    if (id === 'memorybread') { this.hp = this.maxHp; }
-    if (id === 'revive') this.reviveCharge = true;
+    if (id === 'puff') this.snacks = 3;
+    if (id === 'berry') { this.hp = this.maxHp; }
+    if (id === 'feather') this.reviveCharge = true;
   }
 
-  refillDorayaki() { if (this.unlocked.dorayaki) this.dorayaki = 3; }
+  refillSnacks() { if (this.unlocked.puff) this.snacks = 3; }
 
   invulnerable() {
     if (this.invulnT > 0) return true;
@@ -124,13 +124,13 @@ export class Player {
     this.hp -= dmg; this.stats.damageTaken += dmg;
     this.invulnT = 0.75; this.hurtT = 0.28;
     this.combo = 0; this.style.score *= 0.6; this._updateRank();
-    this.dora.flash('#ff5a6b', 1.2);
+    this.hero.flash('#ff5a6b', 1.2);
     this.audio.sfx('hurt');
     this.shake(0.35, 0.25);
     this.fx.burst(this.pos.x, this.pos.y + 1.0, this.pos.z, { count: 10, colors: ['#ff6b7a', '#ffd0d6', '#ffffff'], speed: 5, up: 0.6, size: 0.4, life: 0.4 });
     if (this.onHurt) this.onHurt(dmg);
     if (this.hp <= 0) {
-      if (this.unlocked.revive && this.reviveCharge) {
+      if (this.unlocked.feather && this.reviveCharge) {
         this.reviveCharge = false; this.hp = Math.round(this.maxHp * 0.6); this.invulnT = 2.2;
         this.audio.sfx('unlock'); this.fx.ring(this.pos.x, this.pos.y + 0.3, this.pos.z, { r0: 0.5, r1: 10, color: '#7effb2', life: 0.7 });
         if (this.onRevive) this.onRevive();
@@ -166,7 +166,7 @@ export class Player {
     this.isDead = false; this.hp = Math.round(this.maxHp * 0.6); this.energy = this.maxEnergy;
     this.pos.set(x, heightAt(x, z) + 0.5, z); this.vy = 0; this.state = 'idle'; this.stateT = 0;
     this.invulnT = 2.0; this.slowT = 0; this.stealthT = 0; this.style.score = 0; this.style.rank = 0; this.combo = 0;
-    if (this.unlocked.revive) this.reviveCharge = true;
+    if (this.unlocked.feather) this.reviveCharge = true;
     if (this.onRespawn) this.onRespawn();
   }
 
@@ -224,7 +224,7 @@ export class Player {
   }
 
   _shoot() {
-    if (!this.unlocked.aircannon || this.cd.shoot > 0 || this.energy < 15) { if (this.energy < 15 && this.unlocked.aircannon) this.audio.sfx('click'); return false; }
+    if (!this.unlocked.gust || this.cd.shoot > 0 || this.energy < 15) { if (this.energy < 15 && this.unlocked.gust) this.audio.sfx('click'); return false; }
     this.energy -= 15; this.cd.shoot = 0.75;
     this.state = 'shoot'; this.stateT = 0; this.combatT = 3;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
@@ -239,14 +239,14 @@ export class Player {
   }
 
   _shrink() {
-    if (!this.unlocked.shrinkray || this.cd.shrink > 0) return false;
+    if (!this.unlocked.prism || this.cd.shrink > 0) return false;
     this.cd.shrink = 12; this.state = 'shrink'; this.stateT = 0; this.combatT = 3; this.shrinkDone = false;
     this.audio.sfx('shrink');
     return true;
   }
 
   _slow() {
-    if (!this.unlocked.timemachine || this.cd.slow > 0) return false;
+    if (!this.unlocked.hourglass || this.cd.slow > 0) return false;
     this.cd.slow = 18; this.slowT = 4.2; this.state = 'skill'; this.stateT = 0;
     this.audio.sfx('slow');
     this.fx.ring(this.pos.x, this.pos.y + 0.3, this.pos.z, { r0: 1, r1: 14, color: '#b48cff', life: 0.7 });
@@ -255,7 +255,7 @@ export class Player {
   }
 
   _stealth() {
-    if (!this.unlocked.stonehat || this.cd.stealth > 0) return false;
+    if (!this.unlocked.cloak || this.cd.stealth > 0) return false;
     this.cd.stealth = 16; this.stealthT = 6; this.state = 'skill'; this.stateT = 0;
     this.audio.sfx('click');
     this.fx.burst(this.pos.x, this.pos.y + 1, this.pos.z, { count: 14, colors: ['#d8d2c4', '#9aa1b0'], speed: 4, up: 0.5, size: 0.45, life: 0.6 });
@@ -263,8 +263,8 @@ export class Player {
   }
 
   _heal() {
-    if (!this.unlocked.dorayaki || this.dorayaki <= 0 || this.hp >= this.maxHp) return false;
-    this.dorayaki--; this.hp = Math.min(this.maxHp, this.hp + 45);
+    if (!this.unlocked.puff || this.snacks <= 0 || this.hp >= this.maxHp) return false;
+    this.snacks--; this.hp = Math.min(this.maxHp, this.hp + 45);
     this.audio.sfx('heal');
     this.fx.burst(this.pos.x, this.pos.y + 1, this.pos.z, { count: 16, colors: ['#7effb2', '#ffe08a', '#ffffff'], speed: 4, up: 1.0, size: 0.45, life: 0.7 });
     this.fx.ring(this.pos.x, this.pos.y + 0.2, this.pos.z, { r0: 0.4, r1: 3, color: '#7effb2', life: 0.5 });
@@ -339,13 +339,13 @@ export class Player {
     if (this.isDead) {
       this.deadT += dt;
       this.vy += PLAYER.gravity * dt; this.pos.y = Math.max(heightAt(this.pos.x, this.pos.z), this.pos.y + this.vy * dt);
-      this.dora.animate(dt, { mode: 'dead', speed: 0, t: 0, attack: null, vy: 0, combat: false, copter: false });
-      this.dora.root.position.copy(this.pos); this.dora.root.rotation.y = this.yaw;
+      this.hero.animate(dt, { mode: 'dead', speed: 0, t: 0, attack: null, vy: 0, combat: false, copter: false });
+      this.hero.root.position.copy(this.pos); this.hero.root.rotation.y = this.yaw;
       this._updateCamera(realDt);
       return;
     }
 
-    if (!this.unlocked.aircannon && pressedShoot) this.audio.sfx('click');
+    if (!this.unlocked.gust && pressedShoot) this.audio.sfx('click');
     if (pressedShoot) { if (this.state !== 'attack' && this.state !== 'dodge') this._shoot(); }
     if (pressedShrink && this.state !== 'dodge') this._shrink();
     if (pressedSlow && this.state !== 'dodge') this._slow();
@@ -364,7 +364,7 @@ export class Player {
         if (mLen > 0.05) this.yaw = dampAngle(this.yaw, Math.atan2(mx, mz), this.grounded ? 14 : 9, dt);
         // 跳跃
         if (pressedJump && this.grounded) {
-          this.vy = PLAYER.jumpV; this.grounded = false; this.airJumps = this.unlocked.takecopter ? 1 : 0;
+          this.vy = PLAYER.jumpV; this.grounded = false; this.airJumps = this.unlocked.glider ? 1 : 0;
           this.audio.sfx('jump'); this.fx.burst(this.pos.x, this.pos.y + 0.1, this.pos.z, { count: 6, colors: ['#ffffff', '#cfe8ff'], speed: 2.5, up: 0.4, size: 0.3, life: 0.3 });
           this.state = 'air'; this.stateT = 0;
         } else if (pressedJump && !this.grounded && this.airJumps > 0) {
@@ -414,7 +414,7 @@ export class Player {
         }
         if (pressedDodge && canCancel) { this._startDodge(mx, mz); this.attack = null; break; }
         if (pressedJump && canCancel && this.grounded && a.id !== 'slam') {
-          this.vy = PLAYER.jumpV; this.grounded = false; this.airJumps = this.unlocked.takecopter ? 1 : 0; this.state = 'air'; this.attack = null; this.audio.sfx('jump'); break;
+          this.vy = PLAYER.jumpV; this.grounded = false; this.airJumps = this.unlocked.glider ? 1 : 0; this.state = 'air'; this.attack = null; this.audio.sfx('jump'); break;
         }
         if (this.attackT >= a.dur && this.state === 'attack') {
           this.lastAttackId = a.id; this.lastAttackEnd = performance.now() / 1000;
@@ -493,7 +493,7 @@ export class Player {
     if (!grounded) {
       if (this.state === 'dodge') {
         this.vy += PLAYER.gravity * dt * 0.4;
-      } else if (this.state === 'air' && this.unlocked.takecopter && heldJump && this.vy < 3 && this.energy > 0.5 && this.attack == null) {
+      } else if (this.state === 'air' && this.unlocked.glider && heldJump && this.vy < 3 && this.energy > 0.5 && this.attack == null) {
         this.state = 'hover';
         this.vy = damp(this.vy, PLAYER.hoverRise, 7, dt);
         this.energy = Math.max(0, this.energy - PLAYER.hoverDrain * dt);
@@ -521,7 +521,7 @@ export class Player {
         this.audio.sfx('land'); this.fx.burst(this.pos.x, gy2 + 0.1, this.pos.z, { count: 7, colors: ['#ffffff', '#dfe8f0'], speed: 3, up: 0.3, size: 0.35, life: 0.35 });
         if (this.vy < -12) this.shake(0.2, 0.15);
       }
-      this.vy = 0; this.airTime = 0; this.airJumps = this.unlocked.takecopter ? 1 : 0;
+      this.vy = 0; this.airTime = 0; this.airJumps = this.unlocked.glider ? 1 : 0;
       if (!this.grounded) {
         if (this.state === 'attack' && this.attack && this.attack.id === 'slam') { this._slamLand(); this.lastAttackId = 'slam'; this.lastAttackEnd = performance.now() / 1000; this.attack = null; this.state = 'idle'; this.stateT = 0; }
         else if (this.state === 'air' || this.state === 'hover') { this.state = 'idle'; this.stateT = 0; }
@@ -557,11 +557,11 @@ export class Player {
         const d = Math.hypot(e.pos.x - p.x, e.pos.z - p.z);
         const ey = e.centerY + (e.state === 'launched' ? (e.airY || 0) : 0);
         if (d < 1.0 + e.radius && Math.abs(ey - p.y) < 1.8 + e.scale) {
-          const def = { range: 3.6, arc: TAU, damage: 26, knock: 11, launch: 6.5, style: 160, hitstop: 0.07, heavy: true, aoe: true, moveId: 'aircannon', vertical: 4.5 };
+          const def = { range: 3.6, arc: TAU, damage: 26, knock: 11, launch: 6.5, style: 160, hitstop: 0.07, heavy: true, aoe: true, moveId: 'gust', vertical: 4.5 };
           const total = this.enemies.hitEnemies(p, p.dir, def, 26, this);
           this.fx.ring(p.x, p.y, p.z, { r0: 0.4, r1: 4.4, color: '#8ff0ff', life: 0.4 });
           this.fx.burst(p.x, p.y, p.z, { count: 16, colors: ['#8ff0ff', '#ffffff', '#ffe08a'], speed: 9, up: 0.5, size: 0.45, life: 0.45 });
-          if (total > 0) { this.hitstop = Math.max(this.hitstop, 0.07); this.combo++; this.comboT = 3.2; this.addStyle(160, 'aircannon', 1); }
+          if (total > 0) { this.hitstop = Math.max(this.hitstop, 0.07); this.combo++; this.comboT = 3.2; this.addStyle(160, 'gust', 1); }
           this.shake(0.35, 0.2); this.audio.sfx('hitHeavy');
           hit = true; break;
         }
@@ -596,16 +596,16 @@ export class Player {
     else if (!this.grounded) { animMode = 'air'; }
     else if (spd > 0.8) { animMode = 'run'; }
     else animMode = 'idle';
-    this.dora.animate(dt, {
+    this.hero.animate(dt, {
       mode: animMode, speed: spd, t: this.state === 'attack' ? clamp(this.attackT / (this.attack ? this.attack.dur : 1), 0, 1) : clamp(this.stateT / 0.4, 0, 1),
       attack: this.attackId, vy: this.vy, combat: this.combatT > 0,
-      copter: !!this.unlocked.takecopter && !this.grounded, grounded: this.grounded,
+      copter: !!this.unlocked.glider && !this.grounded, grounded: this.grounded,
     });
-    this.dora.root.position.copy(this.pos);
-    this.dora.root.rotation.y = this.yaw;
+    this.hero.root.position.copy(this.pos);
+    this.hero.root.rotation.y = this.yaw;
     // 隐身半透明
-    this.dora.visual.visible = !(this.stealthT > 0 && Math.floor(this.stealthT * 12) % 2 === 0 && false);
-    this.dora.root.visible = this.stealthT > 0 ? (Math.floor(performance.now() / 90) % 2 === 0) : true;
+    this.hero.visual.visible = !(this.stealthT > 0 && Math.floor(this.stealthT * 12) % 2 === 0 && false);
+    this.hero.root.visible = this.stealthT > 0 ? (Math.floor(performance.now() / 90) % 2 === 0) : true;
 
     // 阴影
     const sh = clamp(1 - (this.pos.y - gy2) / 8, 0.25, 1);
